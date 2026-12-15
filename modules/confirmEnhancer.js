@@ -28,7 +28,8 @@ const waitForUiLib = (ms=3000) =>
 // --- State ---
 let sendTimeInit = false;
 let autoSendEnabled = false;
-let autoSendObserver = null;
+let countdownTimer = null;
+let pendingSend = null;
 const GM_API = (typeof GM !== 'undefined' && GM && typeof GM.setValue === 'function') ? GM : null;
 let closeSignalSentFor = null;
 const TOKEN_SESSION_KEY = 'ds_auto_token';
@@ -121,8 +122,6 @@ function enableAutoSendUI() {
       $btn.text('Automatik: AN').css('background', '#4caf50').css('color', '#fff');
     }
   }
-  // Falls Countdown schon existiert, direkt beobachten
-  startAutoSendObserver();
 }
 
 function formatTimes(epoch) {
@@ -218,7 +217,7 @@ const btn = await UI_LIB.createToggleButton({
   htmlUrl: uiUrl("toggleButton.html"),
   onChange: (state) => {
     autoSendEnabled = state;
-    if (state) startAutoSendObserver(); else stopAutoSendObserver();
+    if (!state) cancelPendingSend();
   }
 });
 
@@ -290,20 +289,7 @@ const btn = await UI_LIB.createToggleButton({
             // d) Sendepunkt berechnen
             let sendTime = endTime - durationInSeconds;
 
-            // e) Vorherige Timer/Observer stoppen
-            clearTabCountdown();
-
-            // f) Abschick Counter anzeigen
-            $('.sendTime').html(
-              formatTimes(sendTime) +
-              ' (<span id="sendCountdown" class="sendTimer" data-endtime="' + sendTime + '">-</span>)'
-            );
-
-            // g) Timer starten
-            Timing.tickHandlers.timers.initTimers('sendTimer');
-
-            // h) Auto-Send-Observer starten
-            if (autoSendEnabled) startAutoSendObserver();
+            scheduleSend(sendTime);
 
             // i) Zeile hervorheben
             $(this).closest('table').find('td').css('background-color', '');
@@ -345,7 +331,7 @@ const btn = await UI_LIB.createToggleButton({
           const durationInSeconds2 = h2 * 3600 + m2 * 60 + s2;
 
           const sendEpoch = arrivalEpoch - durationInSeconds2;
-          if (sendEpoch < Math.floor(Date.now() / 1000)) {
+          if (sendEpoch < Math.floor(serverNowMs() / 1000)) {
             alert('Abschickzeit liegt in der Vergangenheit!');
             return;
           }
@@ -365,7 +351,7 @@ function manualUpdateCountdown() {
   const hour   = parseInt($('#arrivalHour').val(), 10);
   const minute = parseInt($('#arrivalMinute').val(), 10);
   const second = parseInt($('#arrivalSecond').val(), 10);
-  if ([day, month, hour, minute, second].some(x => isNaN(x))) return;
+  if ([day, month, hour, minute, second].some(x => isNaN(x))) return clearTabCountdown();
 
   const arrivalEpoch = Math.floor(new Date(year, month - 1, day, hour, minute, second).getTime() / 1000);
 
@@ -378,59 +364,72 @@ function manualUpdateCountdown() {
 
   const sendEpoch = arrivalEpoch - durationSeconds;
 
-  stopAutoSendObserver();
-  $('#sendCountdown').remove();
-
-  $('.sendTime').html(
-    formatTimes(sendEpoch) +
-    ' (<span id="sendCountdown" class="sendTimer" data-endtime="' + sendEpoch + '">-</span>)'
-  );
-
-  Timing.tickHandlers.timers.initTimers('sendTimer');
-  if (autoSendEnabled) startAutoSendObserver();
+  scheduleSend(sendEpoch);
 }
 
+function serverNowMs() {
+  try {
+    const now = Number(Timing.getCurrentServerTime());
+    if (Number.isFinite(now) && now > 0) return now < 1e12 ? now * 1000 : now;
+  } catch {}
+  return Date.now();
+}
+
+// Keep this countdown separate from the game's timers, which may reload on expiry.
 function scheduleSend(sendEpoch) {
   clearTabCountdown();
+  if (!Number.isFinite(sendEpoch)) return;
   $('.sendTime').html(
     formatTimes(sendEpoch) +
     ' (<span id="sendCountdown" class="sendTimer" data-endtime="' + sendEpoch + '">-</span>)'
   );
-  Timing.tickHandlers.timers.initTimers('sendTimer');
-  if (autoSendEnabled) startAutoSendObserver();
+  const counter = document.getElementById('sendCountdown');
+  const submit = document.getElementById('troop_confirm_submit');
+  if (!counter || !submit) return;
+  const due = sendEpoch * 1000;
+  const scheduledInTime = due >= Math.floor(serverNowMs() / 1000) * 1000;
+  function tick() {
+    if (!counter.isConnected || !submit.isConnected) return;
+    const remaining = due - serverNowMs();
+    const seconds = Math.max(0, Math.ceil(remaining / 1000));
+    const pad = n => String(n).padStart(2, '0');
+    counter.textContent = Math.floor(seconds / 3600) + ':' +
+      pad(Math.floor(seconds / 60) % 60) + ':' + pad(seconds % 60);
+    if (remaining > 0) {
+      countdownTimer = setTimeout(tick, Math.min(1000, remaining));
+      return;
+    }
+    countdownTimer = null;
+    if (!scheduledInTime || !autoSendEnabled || remaining <= -1000) return;
+    // Preserve the existing delay within the requested send second.
+    const at = due + 400 + Math.random() * 200;
+    pendingSend = setTimeout(() => {
+      pendingSend = null;
+      if (!autoSendEnabled || !counter.isConnected || !submit.isConnected) return;
+      const late = serverNowMs() - due;
+      if (late < 0 || late >= 1000 || !isVisible($(submit)) || submit.disabled) return;
+      const send = () => {
+        signalAutoCloseSent(1800);
+        submit.click();
+        clearTabCountdown();
+      };
+      if (window.DSGuards?.guardAction) window.DSGuards.guardAction(send);
+      else send();
+    }, Math.max(0, at - serverNowMs()));
+  }
+  tick();
 }
 
 function clearTabCountdown() {
-  stopAutoSendObserver();
-  $('.sendTimer').remove();
-  $('.sendTime').html('-');
-  document.title = "Stämme";
+  clearTimeout(countdownTimer);
+  countdownTimer = null;
+  cancelPendingSend();
+  if (document.getElementById('sendCountdown')) $('.sendTime').text('-');
 }
 
-function startAutoSendObserver() {
-  stopAutoSendObserver();
-  const countdownElem = document.getElementById('sendCountdown');
-  if (!countdownElem) return;
-
-  autoSendObserver = new MutationObserver(function () {
-    const text = countdownElem.textContent.trim();
-    if (autoSendEnabled && text === "0:00:00") {
-      stopAutoSendObserver();
-      setTimeout(async function () {
-        const $btn = $('#troop_confirm_submit');
-        if ($btn.length && $btn.is(':visible') && !$btn.prop('disabled')) {
-          await signalAutoCloseSent(1800);
-          $btn.click();
-          clearTabCountdown();
-        }
-      }, Math.random() * (600 - 400) + 400);
-    }
-  });
-  autoSendObserver.observe(countdownElem, { childList: true, characterData: true, subtree: true });
-}
-
-function stopAutoSendObserver() {
-  if (autoSendObserver) { autoSendObserver.disconnect(); autoSendObserver = null; }
+function cancelPendingSend() {
+  clearTimeout(pendingSend);
+  pendingSend = null;
 }
 
 function isVisible($el) { return $el.length > 0 && $el.is(':visible'); }
@@ -463,6 +462,7 @@ function tryInitConfirmEnhancer(attempts = 0) {
 document.addEventListener('DOMContentLoaded', () => { tryInitConfirmEnhancer(); });
 
 $(document).on('click', '#troop_confirm_submit', () => {
+  clearTabCountdown();
   const token = getAutoToken();
   if (!token) return;
   signalAutoCloseSent(1800);

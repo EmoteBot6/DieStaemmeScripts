@@ -18,6 +18,8 @@
   };
 
   const DEFAULT_RATIOS = [0.10, 0.25, 0.50, 0.75];
+  const MIN_POPULATION = 10;
+  const FALLBACK_POP = { light: 4, marcher: 5, heavy: 6, knight: 10 };
   const FALLBACK_CARRY = {
     spear: 25,
     sword: 15,
@@ -274,6 +276,51 @@
     return perOption;
   }
 
+  // Keep the selected strategy's split where possible. Rounding can leave a
+  // squad below the minimum even if the village has enough population.
+  function distributeSquads(pool, units, ids, cfg, mode) {
+    const pop = {};
+    for (const unit of units) {
+      const def = cfg.unitDefs[unit];
+      const cost = Number(def?.pop ?? def?.population);
+      pop[unit] = cost > 0 ? cost : FALLBACK_POP[unit] || 1;
+    }
+    const population = squad => units.reduce((sum, u) => sum + squad[u] * pop[u], 0);
+    const slots = Math.floor(population(pool) / MIN_POPULATION);
+    if (!slots) return {};
+    const active = ids.slice(-slots);
+    const ratios = {};
+    active.forEach(id => { ratios[id] = getOptionRatio(cfg, id); });
+    const carry = computeTotalCarry(pool, units, cfg.unitDefs);
+
+    while (active.length) {
+      const fractions = mode === 'sameDuration'
+        ? computeSameDurationFractions(carry, active, cfg, ratios)
+        : mode === 'evenSplit'
+          ? computeEvenSplitFractions(active)
+          : computeOptimalFractions(carry, active, ratios);
+      const squads = buildPerOptionUnitDistribution(pool, units, active, fractions);
+      const sizes = {};
+      active.forEach(id => { sizes[id] = population(squads[id]); });
+      for (const id of active) {
+        while (sizes[id] < MIN_POPULATION) {
+          const donor = active.find(other => units.some(u =>
+            squads[other][u] > 0 && sizes[other] - pop[u] >= MIN_POPULATION));
+          if (donor == null) break;
+          const unit = units.find(u => squads[donor][u] > 0 && sizes[donor] - pop[u] >= MIN_POPULATION);
+          squads[donor][unit]--;
+          squads[id][unit]++;
+          sizes[donor] -= pop[unit];
+          sizes[id] += pop[unit];
+        }
+      }
+      if (active.every(id => sizes[id] >= MIN_POPULATION)) return squads;
+      // Indivisible units, e.g. five light cavalry, may need fewer squads.
+      active.shift();
+    }
+    return {};
+  }
+
   const villagePools = new Map(); // key: village_id -> { unit: remaining }
 
   function collectEnabledUnitsForVillage(villageId) {
@@ -380,7 +427,7 @@
         const used = active[unit] || 0;
         const remainingCap = (maxVal != null) ? Math.max(0, maxVal - used) : null;
         const cap = remainingCap != null ? Math.min(home, remainingCap) : home;
-        pool[unit] = cap;
+        pool[unit] = Math.max(0, Math.floor(cap) || 0);
       });
       villagePools.set(key, pool);
     }
@@ -519,6 +566,7 @@
     });
 
     const groups = new Map();
+    const mode = getScavengeMode();
 
     for (const [villageId, cells] of cellsByVillage.entries()) {
       const village = getVillageById(villageId);
@@ -527,7 +575,7 @@
         continue;
       }
 
-      const enabledUnits = collectEnabledUnitsForVillage(villageId);
+      const enabledUnits = collectEnabledUnitsForVillage(villageId).filter(u => inputUnits.includes(u));
       if (!enabledUnits.length) {
         logDebug('[DSMassScavenger] Dorf', villageId, 'hat keine aktivierten Units → übersprungen.');
         continue;
@@ -535,39 +583,19 @@
 
       const maxCfg = getMaxConfigForVillage(villageId);
       const pool = getVillagePool(village, enabledUnits, maxCfg);
-      const totalUnits = enabledUnits.reduce((s, u) => s + (pool[u] || 0), 0);
-
-      if (totalUnits <= 0) {
-        logDebug('[DSMassScavenger] keine sendbaren Units für Dorf', village.village_id, '→ übersprungen.');
-        continue;
-      }
-
       const optionIds = Array.from(new Set(cells.map(c => c.optionId))).sort((a, b) => a - b);
-      const ratioByOption = {};
-      optionIds.forEach(id => { ratioByOption[id] = getOptionRatio(cfg, id); });
-
-      const totalCarry = computeTotalCarry(pool, enabledUnits, cfg.unitDefs);
-      const mode = getScavengeMode();
-      const fractionsByOption = (mode === 'sameDuration')
-        ? computeSameDurationFractions(totalCarry, optionIds, cfg, ratioByOption)
-        : (mode === 'evenSplit')
-          ? computeEvenSplitFractions(optionIds)
-          : computeOptimalFractions(totalCarry, optionIds, ratioByOption);
-
-      const perOptionUnit = buildPerOptionUnitDistribution(pool, enabledUnits, optionIds, fractionsByOption);
+      const perOptionUnit = distributeSquads(pool, enabledUnits, optionIds, cfg, mode);
 
       logDebug('[DSMassScavenger] perOption (Pool/Mode) für Dorf', village.village_id, {
         mode,
         pool: { ...pool },
         maxCfg: { ...maxCfg },
-        ratios: { ...ratioByOption },
-        fractions: { ...fractionsByOption },
+        perOptionUnit,
       });
 
       cells.forEach(cellObj => {
-        const perUnit = perOptionUnit[cellObj.optionId] || {};
-        const totalForCell = enabledUnits.reduce((s, u) => s + (perUnit[u] || 0), 0);
-        if (totalForCell <= 0) return;
+        const perUnit = perOptionUnit[cellObj.optionId];
+        if (!perUnit) return;
         const perUnitAll = normalizePerUnit(perUnit, enabledUnits, inputUnits);
         const key = buildTemplateKey(perUnitAll, inputUnits);
 
@@ -600,17 +628,14 @@
     applyTemplateInputs(chosen.perUnitAll, inputs);
     clearAllSelections();
 
-    let selectedCount = 0;
-    chosen.cells.forEach(cellObj => {
-      if (selectCell(cellObj)) selectedCount += 1;
-    });
+    const selected = chosen.cells.filter(selectCell);
 
-    if (!selectedCount) {
+    if (!selected.length) {
       console.warn('[DSMassScavenger] keine Zelle selektiert → Abbruch.');
       return -1;
     }
 
-    chosen.cells.forEach(cellObj => {
+    selected.forEach(cellObj => {
       const vId = String(cellObj.villageId);
       const pool = villagePools.get(vId);
       if (!pool) return;

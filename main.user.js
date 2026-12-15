@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SpeckMichs Die Stämme Tool Collection
 // @namespace    https://github.com/EmoteBot6
-// @version      3.4.0
+// @version      3.5.0
 // @description  Erweitert die Die Stämme Erfahrung mit einigen Tools und Skripten
 // @author       SpeckMich
 // @connect      raw.githubusercontent.com
@@ -344,14 +344,18 @@
 
       const ensure = (active) => (active ? stop() : start());
       ensure(DS_BotGuard?.isActive());
-      DS_BotGuard?.onChange(ensure);
-      document.addEventListener("visibilitychange", () => {
-        if (!requireVisible) return;
+      const unsubscribe = DS_BotGuard.onChange(ensure);
+      const onVisibilityChange = () => {
         if (document.hidden) stop();
         else if (!DS_BotGuard?.isActive()) start();
-      });
+      };
+      if (requireVisible) document.addEventListener("visibilitychange", onVisibilityChange);
 
-      return stop;
+      return () => {
+        unsubscribe();
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+        stop();
+      };
     }
 
     function gateTimeout(fn, delayMs) {
@@ -672,6 +676,15 @@
       ];
     }
 
+    // Both tribe views share a single settings entry.
+    if (ctx.screen === "ally" && ctx.mode === "members") {
+      const stats = toArray(MODULES.info_ally).filter(entry => entry.id === "tribeStats");
+      return [
+        ...(await filterAndExtract("ally", [...toArray(MODULES.ally), ...stats])),
+        ...(await getGlobalUrls()),
+      ];
+    }
+
     // 5) Fallback (alle anderen Screens: info_player, report, snob, overview_villages, map, etc.)
     return [
       ...(await filterAndExtract(ctx.screen, MODULES[ctx.screen])),
@@ -941,6 +954,25 @@
     throw new Error("Ungültiges Manifest");
   }
 
+  // Keep the existing top offset for the first panel. Stack subsequent panels below it.
+  function appendPanel(panel) {
+    let stack = document.getElementById("ds-panel-container");
+    if (!stack) {
+      stack = document.createElement("div");
+      stack.id = "ds-panel-container";
+      const top = panel.style.top || "100px";
+      Object.assign(stack.style, {
+        position: "fixed", top, right: "20px", zIndex: "9999",
+        display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "8px",
+        maxHeight: `calc(100vh - ${top} - 10px)`, maxWidth: "calc(100vw - 30px)",
+        overflow: "auto", padding: "4px",
+      });
+      document.body.appendChild(stack);
+    }
+    Object.assign(panel.style, { position: "static", flexShrink: "0" });
+    stack.appendChild(panel);
+  }
+
   async function bootstrap() {
     const env = await getEnv();
     registerEnvMenu(env);
@@ -975,6 +1007,9 @@
       await renderSettingsPage(modules, assetsBase);
       return; // do NOT proceed to module loading
     }
+
+    window.DSUI ||= {};
+    window.DSUI.appendPanel = appendPanel;
 
     // Normal: load filtered modules
     window.loadModules = async function loadModules() {
@@ -1021,8 +1056,7 @@
                 <input id="ds-setting-incWebhookURL"
                        type="text"
                        class="vis input"
-                       style="width:100%;"
-                       value="${window.DS_USER_SETTINGS.incWebhookURL || ""}">
+                       style="width:100%;">
             </td>
         </tr>
     </table>
@@ -1039,6 +1073,8 @@
         <span id="ds-tools-status" class="grey" style="margin-left:8px;"></span>
       </div>
     `;
+    wrap.querySelector("#ds-setting-incWebhookURL").value =
+      window.DS_USER_SETTINGS.incWebhookURL || "";
     container.appendChild(wrap);
 
     const tbody = wrap.querySelector("#ds-tools-rows");

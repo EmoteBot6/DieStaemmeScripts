@@ -16,6 +16,8 @@
     console.warn('[BuildBot] DSGuards not available → aborting for safety.');
     return;
   }
+  if (window.__dsBuildQueueLoaded) return;
+  window.__dsBuildQueueLoaded = true;
 
   // --- Small helpers ---------------------------------------------------------
   const GMwrap = {
@@ -51,6 +53,7 @@
 
   const KEY_SELECTED = (vid) => `${K('selected')}.${vid}`;
   const KEY_QUEUE_T = (tIdx) => `${K('queueTemplate')}.${tIdx}`;
+  const KEY_NAME = (tIdx) => `${K('templateName')}.${tIdx}`;
   const KEY_STATE = `${K('foldState')}.${PLAYER_ID}`; // 'plus' | 'minus'
   const KEY_QUESTS = `${K('doQuests')}.${PLAYER_ID}`;
 
@@ -95,7 +98,8 @@
   })();
 
   // --- State -----------------------------------------------------------------
-  let TEMPLATES_COUNT = 5; // visible selectable templates
+  const TEMPLATES_COUNT = 5;
+  const names = {};
   let selectedT = 1;
   let stateFold = 'minus';
   let doQuests = false;
@@ -108,11 +112,31 @@
   let cancelRepaintLoop = null;
 
   // --- UI builders -----------------------------------------------------------
+  function maxLevel(code) {
+    const building = CODES[code];
+    const max = Number(W.SettingsHelper?.getBuildConf?.()?.[building.name]?.max_level);
+    return Number.isInteger(max) && max > 0 ? max : building.levels;
+  }
+
+  function validQueue(data) {
+    return Array.isArray(data) && data.every(code =>
+      code === '-' || ((typeof code === 'number' || typeof code === 'string') &&
+        /^\d+$/.test(code) && CODES[code]));
+  }
+
   const iconHtml = (code) => `<i class="icon building-${CODES[code].name}" style="height:16px;vertical-align:-3px;"></i><b>00</b>`;
   const cell = (code) => {
     const isNum = !isNaN(code);
     return `<td role="tkk-element"${isNum ? ` data-code="${code}"` : ''} style="text-align:center;white-space:nowrap;">${isNum ? iconHtml(code) : '&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;'}</td>`;
   };
+
+  function addRow() {
+    const row = document.createElement('tr');
+    row.setAttribute('role', 'tkk-row');
+    row.innerHTML = cell().repeat(COLS);
+    document.getElementById('tkk-separator').before(row);
+    return row;
+  }
 
   function levelPaint(content) {
     const colors = { default: '', built: '#5a09', building: '#5af9', unbuildable: '#aaa9', error: '#a009' };
@@ -126,9 +150,9 @@
       if (!next && document.querySelector(`tr.buildorder_${CODES[code].name}`)) next = CODES[code].levels + 1;
       if (content) td.querySelector('b').textContent = (`0${level}`).slice(-2);
       let bg = colors.default;
-      if (!current) bg = colors.unbuildable;
+      if (level > maxLevel(code)) bg = colors.error;
+      else if (!current) bg = colors.unbuildable;
       else if (current >= level) bg = colors.built;
-      else if (level > CODES[code].levels) bg = colors.error;
       else if (next && level < next) bg = colors.building;
       td.style.backgroundColor = bg;
       levels[code] = level + 1;
@@ -137,7 +161,8 @@
 
   async function getQueue() {
     const q = await GMwrap.get(KEY_QUEUE_T(selectedT), null);
-    return q || FALLBACKS.default.slice();
+    if (q == null) return FALLBACKS.default.slice();
+    return validQueue(q) ? q : [];
   }
   async function setQueue(arr) { await GMwrap.set(KEY_QUEUE_T(selectedT), arr); }
 
@@ -192,11 +217,12 @@
     }
 
     // Footer controls
-    html += `<tr${stateFold === 'plus' ? ' style="display:none;"' : ''}><td colspan="${COLS}" style="text-align:center;background-color:#c1a264;">↕ DK: Hinzufügen • D&D: Dazwischenschieben • D&D+STRG: Ersetzen</td></tr>`;
+    html += `<tr${stateFold === 'plus' ? ' style="display:none;"' : ''}><td colspan="${COLS}" style="text-align:center;background-color:#c1a264;">↕ DK: Hinzufügen • Shift+DK: Zielstufe • D&D: Dazwischenschieben • D&D+STRG: Ersetzen</td></tr>`;
     html += `<tr><td colspan="${COLS}" style="text-align:center;">`;
     html += `<select id="tkk-template" style="margin-right:3px;vertical-align:1px;">`;
     for (let i = 1; i <= TEMPLATES_COUNT; i++) html += `<option value="${i}"${selectedT === i ? ' selected' : ''}>Vorlage ${i}</option>`;
     html += `</select>`;
+    html += `<input type="button" id="tkk-rename" value="Umbenennen" class="btn"${stateFold === 'plus' ? ' style="display:none;"' : ''}/>`;
     html += `<input type="button" id="tkk-add" value="+" class="btn" style="width:3%;${stateFold === 'plus' ? ' display:none;' : ''}"/>`;
     html += `<input type="button" id="tkk-remove" value="-" class="btn" style="width:3%;${stateFold === 'plus' ? ' display:none;' : ''}"/>`;
     html += `<input type="button" id="tkk-clear" value="X" class="btn" style="width:3%;${stateFold === 'plus' ? ' display:none;' : ''}"/>`;
@@ -213,6 +239,9 @@
     if (firstTable) firstTable.insertAdjacentHTML('afterend', html);
     else container.insertAdjacentHTML('beforeend', html);
 
+    for (const option of document.getElementById('tkk-template').options) {
+      if (names[option.value]) option.textContent = names[option.value];
+    }
     levelPaint(true);
 
     // Prepare export link
@@ -252,13 +281,26 @@
     });
 
     // Palette double-click to append
-    $b.on('dblclick', 'td[id^="tkk-drag"]', function () {
+    $b.on('dblclick', 'td[id^="tkk-drag"]', function (ev) {
       const code = parseInt(this.getAttribute('data-code'));
-      let $last = $doc('td[role="tkk-element"]:has(i):last');
-      let $next = $last.next('td[role="tkk-element"]');
-      if (!$next.length) $next = $last.parent().next('tr[role="tkk-row"]').children(':first');
-      if (!$next.length) $next = $doc('td[role="tkk-element"]:first:not(:has(i))');
-      $next.replaceWith(cell(code));
+      const cells = Array.from(document.querySelectorAll('#tkk-queue td[role="tkk-element"]'));
+      const count = cells.filter(td => td.dataset.code === String(code)).length;
+      let target = count + 1;
+      if (ev.shiftKey) {
+        const limit = maxLevel(code);
+        const answer = prompt(CODES[code].title + ' – Zielstufe (max. ' + limit + ')', String(target));
+        if (answer === null) return;
+        target = Number(answer);
+        if (!Number.isInteger(target) || target <= count || target > limit) {
+          return alert('Die Zielstufe muss über der letzten Vorlagenstufe und innerhalb des Gebäudelimits liegen.');
+        }
+      }
+      let index = cells.length;
+      while (index && !cells[index - 1].hasAttribute('data-code')) index--;
+      for (let level = count; level < target; level++, index++) {
+        if (index === cells.length) cells.push(...addRow().cells);
+        cells[index].outerHTML = cell(code);
+      }
       levelPaint(true);
     });
 
@@ -270,7 +312,9 @@
       ev.preventDefault();
       if (ev.type !== 'drop') return;
       const id = ev.originalEvent.dataTransfer.getData('id');
-      const code = parseInt(document.getElementById(id).getAttribute('data-code'));
+      const source = document.getElementById(id);
+      if (!source?.matches('#tkk-queue td[id^="tkk-drag-"]')) return;
+      const code = Number(source.dataset.code);
       if (ev.ctrlKey) {
         this.outerHTML = cell(code);
         levelPaint(true);
@@ -289,6 +333,15 @@
     });
 
     // Template switch
+    $b.on('click', '#tkk-rename', async () => {
+      const slot = selectedT;
+      const name = prompt('Name der Bauvorlage (leer für Standardname)', names[slot] || '');
+      if (name === null) return;
+      names[slot] = name.trim().slice(0, 40);
+      await GMwrap.set(KEY_NAME(slot), names[slot]);
+      $doc(`#tkk-template option[value="${slot}"]`).text(names[slot] || `Vorlage ${slot}`);
+    });
+
     $b.on('change', '#tkk-template', async function () {
       selectedT = parseInt(this.value);
       await GMwrap.set(KEY_SELECTED(VILLAGE_ID), selectedT);
@@ -296,7 +349,7 @@
     });
 
     // Row add/remove/clear
-    $b.on('click', '#tkk-add', () => $doc('tr#tkk-separator').before(`<tr role="tkk-row">${cell().repeat(COLS)}</tr>`));
+    $b.on('click', '#tkk-add', addRow);
     $b.on('click', '#tkk-remove', () => $doc('tr[role="tkk-row"]:last').remove());
     $b.on('click', '#tkk-clear', () => $doc('td[role="tkk-element"]').replaceWith(cell()));
 
@@ -304,8 +357,11 @@
     $b.on('click', '#tkk-import', async () => {
       const file = $doc('#tkk-file')[0]?.files?.[0];
       if (!file) return;
-      const txt = await file.text();
-      let arr; try { arr = JSON.parse(txt) || []; } catch { arr = []; }
+      const slot = selectedT;
+      let arr;
+      try { arr = JSON.parse(await file.text()); } catch {}
+      if (slot !== selectedT) return;
+      if (!validQueue(arr)) return alert('Ungültige Bauvorlage. Die gespeicherte Vorlage bleibt erhalten.');
       await setQueue(arr);
       draw();
     });
@@ -426,7 +482,10 @@
   // --- Boot ------------------------------------------------------------------
   (async function init() {
     selectedT = parseInt(await GMwrap.get(KEY_SELECTED(VILLAGE_ID), 1));
-    if (selectedT > TEMPLATES_COUNT) selectedT = 1;
+    if (!(selectedT >= 1 && selectedT <= TEMPLATES_COUNT)) selectedT = 1;
+    await Promise.all(Array.from({ length: TEMPLATES_COUNT }, async (_, i) => {
+      names[i + 1] = await GMwrap.get(KEY_NAME(i + 1), '');
+    }));
     stateFold = await GMwrap.get(KEY_STATE, 'minus');
     doQuests  = await GMwrap.get(KEY_QUESTS, false);
 

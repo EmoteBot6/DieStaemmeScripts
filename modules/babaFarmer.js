@@ -16,7 +16,7 @@
   // --- Context-Gate ...
 
   // --- BOT-PROTECTION ---
-  const { gateInterval, gateTimeout, guardAction } = window.DSGuards || {};
+  const { guardAction } = window.DSGuards || {};
   if (!guardAction) {
     console.warn("[BabaFarmer] DSGuards fehlen – Bot-Protection deaktiviert.");
   }
@@ -36,21 +36,32 @@
     return;
   }
 
+  const pending = new Map();
+  function whileFarming(action) {
+    if (!farmingEnabled || farmingInterval === null) return;
+    if (guardAction) guardAction(action);
+    else action();
+  }
+
   // --- Minimal-Ersatz für waitForKeyElements (einmalig pro Selector) ---
   function waitForKeyElements(selector, handler) {
+    pending.get(selector)?.disconnect();
+    pending.delete(selector);
     const existing = document.querySelectorAll(selector);
     if (existing.length) {
-      existing.forEach((el) => handler(el)); // DOM-Element
+      existing.forEach((el) => whileFarming(() => handler(el)));
       return;
     }
 
     const obs = new MutationObserver(() => {
       const elems = document.querySelectorAll(selector);
       if (!elems.length) return;
-      elems.forEach((el) => handler(el)); // DOM-Element
       obs.disconnect();
+      pending.delete(selector);
+      elems.forEach((el) => whileFarming(() => handler(el)));
     });
 
+    pending.set(selector, obs);
     obs.observe(document.body || document.documentElement, {
       childList: true,
       subtree: true,
@@ -164,7 +175,8 @@
 
     container.appendChild(delayInput);
 
-    document.body.appendChild(container);
+    if (window.DSUI?.appendPanel) window.DSUI.appendPanel(container);
+    else document.body.appendChild(container);
   }
 
   function getStartCoordFromHeader() {
@@ -178,10 +190,8 @@
     return Math.sqrt((x1 - x2) ** 2 + (y1 - y2) ** 2);
   }
 
-  async function fillUnitsAndSend(coords) {
+  function fillUnitsAndSend(coords) {
     console.log("[BabaFarmer] Attacking:", coords);
-
-    if (guardAction) await guardAction("baba_fill_coords");
 
     waitForKeyElements('input[name="x"]', (input) => (input.value = coords.x));
     waitForKeyElements('input[name="y"]', (input) => (input.value = coords.y));
@@ -196,21 +206,22 @@
     let nextPosition = parseInt(localStorage.getItem("position")) + 1;
     localStorage.setItem("position", nextPosition);
 
-    waitForKeyElements(".village-info", async (infoSpan) => {
+    waitForKeyElements(".village-info", (infoSpan) => {
       const ownerInfo = infoSpan.textContent || "";
 
       if (ownerInfo.includes("Besitzer: Barbaren")) {
-        waitForKeyElements("#target_attack", async (attackButton) => {
-          if (guardAction) await guardAction("baba_send_attack");
+        waitForKeyElements("#target_attack", (attackButton) => {
           attackButton.click();
         });
       } else {
         console.log("[BabaFarmer] Ziel ist Spieler — Entry löschen.");
 
-        waitForKeyElements("img.village-delete", async (deleteIcon) => {
-          if (guardAction) await guardAction("baba_delete_nonbarb");
+        waitForKeyElements("img.village-delete", (deleteIcon) => {
           deleteIcon.click();
-          setTimeout(() => location.reload(), farmingIntervalDelay);
+          const run = farmingInterval;
+          setTimeout(() => {
+            if (run === farmingInterval) whileFarming(() => location.reload());
+          }, farmingIntervalDelay);
         });
       }
     });
@@ -256,7 +267,9 @@
   }
 
   async function farmBarbarians() {
+    const run = farmingInterval;
     const barbarianVillages = await getAllVillages();
+    if (run !== farmingInterval) return;
     const { x: originX, y: originY } = getStartCoordFromHeader();
 
     const nearbyBarbarians = barbarianVillages.filter((village) => {
@@ -275,30 +288,29 @@
     const targetVillage = nearbyBarbarians[position];
 
     if (targetVillage) {
-      await fillUnitsAndSend({ x: targetVillage.x, y: targetVillage.y });
+      whileFarming(() => fillUnitsAndSend({ x: targetVillage.x, y: targetVillage.y }));
     } else {
       console.log("[BabaFarmer] No valid target found at position", position);
     }
   }
 
-  async function startFarming() {
-    if (!farmingInterval) {
-      farmBarbarians().catch((err) =>
-        console.error("[BabaFarmer] farmBarbarians() failed:", err)
-      );
-
-      farmingInterval = setInterval(async () => {
-        if (!farmingEnabled) return;
-        if (guardAction) await guardAction("baba_loop_tick");
-
-        farmBarbarians().catch((err) =>
-          console.error("[BabaFarmer] farmBarbarians() failed:", err)
-        );
-      }, farmingIntervalDelay);
-    }
+  function startFarming() {
+    if (farmingInterval !== null) return;
+    let busy = false;
+    const tick = () => whileFarming(() => {
+      if (busy) return;
+      busy = true;
+      farmBarbarians()
+        .catch((err) => console.error("[BabaFarmer] farmBarbarians() failed:", err))
+        .finally(() => { busy = false; });
+    });
+    farmingInterval = setInterval(tick, farmingIntervalDelay);
+    tick();
   }
 
   function stopFarming() {
+    pending.forEach((observer) => observer.disconnect());
+    pending.clear();
     if (farmingInterval) {
       clearInterval(farmingInterval);
       farmingInterval = null;
@@ -338,22 +350,23 @@
       }
     });
 
-    document.body.appendChild(toggleButton);
+    if (window.DSUI?.appendPanel) window.DSUI.appendPanel(toggleButton);
+    else document.body.appendChild(toggleButton);
   }
 
   function observeConfirmButton() {
-    const observer = new MutationObserver(async (mutations, obs) => {
+    const observer = new MutationObserver((mutations, obs) => {
       const button = document.getElementById("troop_confirm_submit");
       if (!button) return;
 
       console.log("[BabaFarmer] Auto-confirm send.");
 
-      if (guardAction) await guardAction("baba_confirm_click");
-      button.click();
-
       obs.disconnect();
+      pending.delete("#troop_confirm_submit");
+      whileFarming(() => button.click());
     });
 
+    pending.set("#troop_confirm_submit", observer);
     observer.observe(document.body || document.documentElement, {
       childList: true,
       subtree: true,

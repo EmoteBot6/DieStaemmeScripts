@@ -23,11 +23,11 @@
 
   // -----------------------------
   // >>> DEIN POPUP-INHALT <<<
-  // Ändere hier was -> Digest ändert sich -> Popup erscheint wieder
+  // Für eine neue Ankündigung die ID ändern.
   // -----------------------------
   const POPUP = {
     enabled: true,
-    id: "2026-02-22-support-announcement-v3",
+    id: "2026-02-22-support-announcement-v4",
     title: "DS-Tools - Ankündigung",
     headline: `Danke für euren Support!`,
     profileImage:
@@ -59,33 +59,20 @@
       "Danke für die gemeinsame Zeit. Dieses Popup erscheint nur einmal pro Ankündigung.",
   };
 
-  // FNV-1a 32bit
-  function fnv1a32(str) {
-    let h = 0x811c9dc5;
-    for (let i = 0; i < str.length; i++) {
-      h ^= str.charCodeAt(i);
-      h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0;
-    }
-    return ("0000000" + h.toString(16)).slice(-8);
-  }
-
   const TOKEN = String(POPUP.id); // <-- nur diese ID entscheidet
   const STORE_KEY = "dsTools.notification.lastSeenId";
 
   async function getSeenToken() {
     try {
-      return await GM.getValue(STORE_KEY, "");
-    } catch {
-      return localStorage.getItem(STORE_KEY) || "";
-    }
+      if (localStorage.getItem(STORE_KEY) === TOKEN) return TOKEN;
+    } catch {}
+    try { return await GM.getValue(STORE_KEY, ""); } catch { return ""; }
   }
 
   async function setSeenToken(token) {
-    try {
-      await GM.setValue(STORE_KEY, token);
-    } catch {
-      localStorage.setItem(STORE_KEY, token);
-    }
+    // Ein sofortiger Reload darf die Bestätigung nicht verlieren.
+    try { localStorage.setItem(STORE_KEY, token); } catch {}
+    try { await GM.setValue(STORE_KEY, token); } catch {}
   }
 
   function buildInnerHtml() {
@@ -125,43 +112,39 @@
     `;
   }
 
-  function observeClose(boxId, onClosed) {
-    const obs = new MutationObserver(() => {
-      if (!document.getElementById(boxId)) {
-        obs.disconnect();
-        onClosed();
-      }
-    });
-    obs.observe(document.body, { childList: true, subtree: true });
-  }
-
   function showViaDialog(onClosed) {
-    if (typeof Dialog?.show !== "function") return false;
+    if (typeof Dialog === "undefined" || typeof Dialog?.show !== "function") return false;
 
     const name = "ds_tools_notification";
     Dialog.show(name, buildInnerHtml());
 
     const boxId = `popup_box_${name}`;
-    observeClose(boxId, onClosed);
-
-    // OK-Button -> Dialog schließen
-    const handler = (ev) => {
-      const t = ev.target;
-      if (t && t.id === "ds_notif_ok") {
-        ev.preventDefault();
-        // close button exists in TW dialogs
-        const closeBtn = document.querySelector(`#${boxId} .popup_box_close`);
-        if (closeBtn) closeBtn.click();
-        else document.getElementById(boxId)?.remove();
-      }
-    };
-    document.addEventListener("click", handler, true);
-
-    // cleanup wenn geschlossen
-    observeClose(boxId, () => {
-      document.removeEventListener("click", handler, true);
+    function finish() {
+      observer.disconnect();
+      document.removeEventListener("click", handleClick, true);
       onClosed();
+    }
+
+    function handleClick(ev) {
+      const ok = ev.target.closest("#ds_notif_ok");
+      if (!ok && !ev.target.closest(`#${boxId} .popup_box_close`)) return;
+      finish();
+      if (!ok) return;
+      ev.preventDefault();
+      const closeBtn = document.querySelector(`#${boxId} .popup_box_close`);
+      if (closeBtn) closeBtn.click();
+      else document.getElementById(boxId)?.remove();
+    }
+
+    // Auch beim Schließen per Escape oder über das Spiel aufräumen.
+    const observer = new MutationObserver(() => {
+      const box = document.getElementById(boxId);
+      if (!box || box.hidden || box.style.display === "none") finish();
     });
+    const box = document.getElementById(boxId);
+    if (box) observer.observe(box, { attributes: true, attributeFilter: ["hidden", "style"] });
+    observer.observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("click", handleClick, true);
 
     return true;
   }
@@ -198,8 +181,8 @@
 
     const close = (ev) => {
       ev?.preventDefault?.();
-      wrap.remove();
       onClosed();
+      wrap.remove();
     };
 
     wrap
