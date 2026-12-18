@@ -14,7 +14,7 @@
   // -----------------------------
   const AUTO_KEY = 'DSMassScavengerAutoEnabled';
 
-  const BTN_SEL = '#scavenge_mass_screen .buttons-container .btn-send';
+  const BTN_SEL = '#scavenge_mass_screen .buttons-container .btn-send:not(.btn-send-premium)';
 
   const SEND_STEP_DELAY_MS = MASS_STEP_DELAY_MS; // reuse
   const RELOAD_AFTER_END_MS = 1500;
@@ -154,11 +154,13 @@
     console.log(`[DSMassScavengerAuto] Reload geplant in ~${countdown} um ${reloadAt} Uhr`,
       delayMs == null ? '(Fallback, keine return_time)' : '(JSON return_time)');
 
-    gateTimeout(() => {
+    gateTimeout(function reloadWhenIdle() {
+      if (autoEnabled && isMassScavScreen() && sendingActive) {
+        gateTimeout(reloadWhenIdle, SEND_STEP_DELAY_MS);
+        return;
+      }
       refreshScheduled = false;
-
-      if (!autoEnabled) return;
-      if (!isMassScavScreen()) return;
+      if (!autoEnabled || !isMassScavScreen()) return;
 
       console.log('[DSMassScavengerAuto] Reload jetzt.');
       waitingForReload = true;
@@ -191,7 +193,7 @@
     gateTimeout(() => scheduleReloadFromJson(), jitter(RELOAD_RESCHEDULE_DELAY_MS, 600));
   }
 
-  function sendCycle(iter = 1) {
+  function sendCycle(iter = 1, limit = Math.max(1, MASS_ITER_LIMIT)) {
     if (!sendingActive) return;
     if (isBotGuardActive()) {
       sendingActive = false;
@@ -233,8 +235,12 @@
       return;
     }
 
-    if (iter > Math.max(1, MASS_ITER_LIMIT)) {
-      console.warn('[DSMassScavengerAuto] Sicherheitslimit erreicht (', MASS_ITER_LIMIT, ')');
+    if (iter > 1 && NS.logic.remainingBatches === 0) {
+      finishRunAndMaybeReload('Plan abgeschlossen');
+      return;
+    }
+    if (iter > limit) {
+      console.warn('[DSMassScavengerAuto] Sicherheitslimit erreicht (', limit, ')');
       finishRunAndMaybeReload('iter-limit');
       return;
     }
@@ -265,7 +271,9 @@
     console.log('[DSMassScavengerAuto] Klicke offiziellen Senden-Button. Iteration', iter);
     guardedClick(btn);
 
-    gateTimeout(() => sendCycle(iter + 1), jitter(SEND_STEP_DELAY_MS, 500));
+    // Keep a finite bound, but never truncate an upfront plan at 50 batches.
+    if (iter === 1) limit = Math.max(limit, 1 + (NS.logic.remainingBatches ?? 0));
+    gateTimeout(() => sendCycle(iter + 1, limit), jitter(SEND_STEP_DELAY_MS, 500));
   }
 
   function startSendCycle(source = 'unknown') {
