@@ -22,21 +22,31 @@
   }
 
   /* -------------------- STATE -------------------- */
+  function readNumber(key, fallback, min = 1) {
+    const n = Number(localStorage.getItem('amfarm_' + key));
+    return Number.isFinite(n) && n >= min && n <= 2147483647 ? n : fallback;
+  }
+
   const state = {
-    enabled: JSON.parse(localStorage.getItem('amfarm_enabled')) ?? false,
-    delay: parseInt(localStorage.getItem('amfarm_delay'), 10) || 300,
-    reload: parseInt(localStorage.getItem('amfarm_reload'), 10) || 5000,
-    button: localStorage.getItem('amfarm_button') || 'a', // a | b
-    fallback: JSON.parse(localStorage.getItem('amfarm_fallback')) ?? true, // use other button if preferred cannot be clicked
+    enabled: localStorage.getItem('amfarm_enabled') === 'true',
+    delay: readNumber('delay', 300),
+    reload: readNumber('reload', 5000),
+    delayMax: readNumber('delayMax', 0),
+    reloadMax: readNumber('reloadMax', 0),
+    maxDist: readNumber('maxDist', 0, 0),
+    button: localStorage.getItem('amfarm_button') === 'b' ? 'b' : 'a',
+    fallback: localStorage.getItem('amfarm_fallback') !== 'false',
   };
 
-  let clickTimer = null;
-  let reloadTimer = null;
+  let timer = null;
 
   function saveState() {
     localStorage.setItem('amfarm_enabled', JSON.stringify(state.enabled));
     localStorage.setItem('amfarm_delay', state.delay);
     localStorage.setItem('amfarm_reload', state.reload);
+    localStorage.setItem('amfarm_delayMax', state.delayMax);
+    localStorage.setItem('amfarm_reloadMax', state.reloadMax);
+    localStorage.setItem('amfarm_maxDist', state.maxDist);
     localStorage.setItem('amfarm_button', state.button);
     localStorage.setItem('amfarm_fallback', JSON.stringify(state.fallback));
   }
@@ -51,65 +61,77 @@
     return true;
   }
 
-  async function clickAll() {
-    const rows = [...document.querySelectorAll('#plunder_list tr[id^="village_"]')];
+  function interval(key) {
+    const min = state[key];
+    const max = Math.max(min, state[key + 'Max']);
+    return min + Math.floor(Math.random() * (max - min + 1));
+  }
 
-    for (const row of rows) {
-      if (!state.enabled) return;
+  function distanceColumn() {
+    const header = document.querySelector('#plunder_list th')?.closest('tr');
+    return Array.from(header?.cells || []).findIndex(cell =>
+      /entfernung|distance/i.test(cell.textContent) ||
+      [cell, ...cell.querySelectorAll('[data-title], [title], [alt]')].some(el =>
+        ['data-title', 'title', 'alt'].some(attr => /entfernung|distance/i.test(el.getAttribute(attr))))
+    );
+  }
 
-      const preferredClass = state.button === 'a' ? 'farm_icon_a' : 'farm_icon_b';
-      const fallbackClass = state.button === 'a' ? 'farm_icon_b' : 'farm_icon_a';
-      const preferredBtn = row.querySelector(`a.${preferredClass}`);
-      const fallbackBtn = row.querySelector(`a.${fallbackClass}`);
+  function distanceTo(row, column) {
+    const text = row.cells[column]?.textContent.trim().replace(',', '.');
+    if (text && /^\d+(\.\d+)?$/.test(text)) return Number(text);
 
-      let btnToClick = null;
+    const game = typeof game_data !== 'undefined' ? game_data :
+      (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window).game_data;
+    const village = game?.village;
+    const coords = row.textContent.match(/\b(\d{1,3})\|(\d{1,3})\b/);
+    if (!coords || village?.x == null || village?.y == null) return NaN;
+    return Math.hypot(coords[1] - village.x, coords[2] - village.y);
+  }
 
-      if (isClickable(preferredBtn)) {
-        btnToClick = preferredBtn;
-      } else if (state.fallback && isClickable(fallbackBtn)) {
-        btnToClick = fallbackBtn;
-      }
-
-      if (!btnToClick) continue;
-
-      if (guardAction) {
-        guardAction(() => {
-          btnToClick.click();
-        });
-      } else {
-        btnToClick.click();
-      }
-
-      await new Promise(r => setTimeout(r, state.delay));
-    }
+  function outOfUnits() {
+    const messages = document.querySelectorAll('.popup_box_content, .popup_content, .error_box, .error, #error, #plunder_list .info_box');
+    return Array.from(messages).some(el => el.getClientRects().length &&
+      /nicht genügend einheiten vorhanden/i.test(el.textContent));
   }
 
   function start() {
-    if (clickTimer) return;
-
+    if (timer !== null) return;
     state.enabled = true;
     saveState();
     updateToggle();
+    const rows = document.querySelectorAll('#plunder_list tr[id^="village_"]');
+    const column = state.maxDist ? distanceColumn() : -1;
+    const reloadAt = Date.now() + interval('reload');
+    let index = 0;
 
-    // Initial run
-    clickAll();
-
-    // Click cycle
-    clickTimer = setInterval(() => {
+    function reload() {
       if (!state.enabled) return;
-      clickAll();
-    }, state.reload);
+      if (!guardAction) return location.reload();
+      if (!guardAction(() => location.reload())) timer = setTimeout(reload, interval('reload'));
+    }
 
-    // Reload cycle
-    reloadTimer = setInterval(() => {
+    // Only one pending action, including during stop/restart and long lists.
+    function next() {
       if (!state.enabled) return;
-
-      if (guardAction) {
-        guardAction(() => location.reload());
-      } else {
-        location.reload();
+      if (!outOfUnits()) {
+        while (index < rows.length) {
+          const row = rows[index++];
+          if (!row.isConnected) continue;
+          if (state.maxDist > 0 && !(distanceTo(row, column) <= state.maxDist)) continue;
+          const preferred = row.querySelector('a.farm_icon_' + state.button);
+          const fallback = row.querySelector(state.button === 'a' ? 'a.farm_icon_b' : 'a.farm_icon_a');
+          const button = isClickable(preferred) ? preferred : state.fallback && isClickable(fallback) ? fallback : null;
+          if (!button) continue;
+          if (guardAction) {
+            if (!guardAction(() => button.click())) break;
+          } else button.click();
+          timer = setTimeout(next, interval('delay'));
+          return;
+        }
       }
-    }, state.reload);
+      timer = setTimeout(reload, Math.max(0, reloadAt - Date.now()));
+    }
+    next();
   }
 
   function stop() {
@@ -117,10 +139,8 @@
     saveState();
     updateToggle();
 
-    clearInterval(clickTimer);
-    clearInterval(reloadTimer);
-    clickTimer = null;
-    reloadTimer = null;
+    clearTimeout(timer);
+    timer = null;
   }
 
   /* -------------------- UI -------------------- */
@@ -166,17 +186,29 @@
     toggleBtn.onclick = () => (state.enabled ? stop() : start());
     box.appendChild(toggleBtn);
 
-    box.appendChild(label('Delay (ms)'));
-    box.appendChild(numberInput(state.delay, v => {
-      state.delay = v;
-      saveState();
-    }));
+    for (const key of ['delay', 'reload']) {
+      box.appendChild(label(key === 'delay' ? 'Delay (ms)' : 'Reload (ms)'));
+      const range = document.createElement('div');
+      range.style.display = 'flex';
+      const min = numberInput(key, key + ' Min. (ms)');
+      const max = numberInput(key + 'Max', key + ' Max. (ms, optional)');
+      max.placeholder = 'fest';
+      max.title = 'Leer lassen für einen festen Wert';
+      max.min = min.value;
+      min.addEventListener('change', () => {
+        max.min = min.value;
+        if (max.value && !max.validity.valid) {
+          max.value = '';
+          state[key + 'Max'] = 0;
+          saveState();
+        }
+      });
+      range.append(min, ' – ', max);
+      box.appendChild(range);
+    }
 
-    box.appendChild(label('Reload (ms)'));
-    box.appendChild(numberInput(state.reload, v => {
-      state.reload = v;
-      saveState();
-    }));
+    box.appendChild(label('Max. Entfernung (0 = aus)'));
+    box.appendChild(numberInput('maxDist', 'Max. Entfernung'));
 
     box.appendChild(label('Button'));
     const select = document.createElement('select');
@@ -213,7 +245,8 @@
     fallbackWrap.appendChild(document.createTextNode('Use other button if blocked'));
     box.appendChild(fallbackWrap);
 
-    document.body.appendChild(box);
+    if (window.DSUI?.appendPanel) window.DSUI.appendPanel(box);
+    else document.body.appendChild(box);
     updateToggle();
   }
 
@@ -224,12 +257,26 @@
     return el;
   }
 
-  function numberInput(value, onChange) {
+  function numberInput(key, title) {
     const input = document.createElement('input');
+    const optional = key.endsWith('Max');
     input.type = 'number';
-    input.value = value;
+    input.min = key === 'maxDist' ? '0' : '1';
+    input.max = '2147483647';
+    input.step = key === 'maxDist' ? 'any' : '1';
+    input.required = !optional;
+    input.setAttribute('aria-label', title);
+    input.value = optional && !state[key] ? '' : state[key];
     input.style.width = '100%';
-    input.onchange = () => onChange(parseInt(input.value, 10) || 0);
+    input.style.minWidth = '0';
+    input.onchange = () => {
+      if (!input.validity.valid) {
+        input.value = optional && !state[key] ? '' : state[key];
+        return;
+      }
+      state[key] = Number(input.value);
+      saveState();
+    };
     return input;
   }
 

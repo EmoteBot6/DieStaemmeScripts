@@ -41,7 +41,7 @@
         "url": "modules/farmAssistantAuto.js",
         "id": "farmAssistantAuto",
         "title": "Farm-Assistent: Auto Farmer",
-        "desc": "Klickt durch den Farm-Assistent,",
+        "desc": "Farmt mit Vorlage A oder B. Zeitspannen und maximale Entfernung sind optional.",
         "defaultEnabled": false,
         "compliance": "illegal"
       }
@@ -107,7 +107,7 @@
         "url": "modules/massScavenge/massScavenger.js",
         "id": "calcMassScavenge",
         "title": "Versammlungsplatz: Massen-Raubzug-Rechner",
-        "desc": "Berechner für Raubzug-Optimierung.",
+        "desc": "Verteilt verfügbare Einheiten auf Raubzüge mit mindestens 10 Bauernhofplätzen.",
         "defaultEnabled": true,
         "compliance": "illegal"
       },
@@ -133,7 +133,7 @@
         "url": "modules/autoRecruit.js",
         "id": "autoRecruit",
         "title": "Rekrutierung: Automatisierte Rekrutierung",
-        "desc": "Automatisches Rekrutieren von Einheiten über Massen-Rekrutierung. ",
+        "desc": "Rekrutiert über die Massen-Rekrutierung. Bei ausgeschalteter Rekrutierung kannst du Mengen pro Dorf speichern oder löschen.",
         "defaultEnabled": false,
         "compliance": "illegal"
       }
@@ -306,7 +306,7 @@
       "url": "modules/tribeStats.js",
       "id": "tribeStats",
       "title": "Stammes-Übersicht: Statistiken",
-      "desc": "Erlaubt das berechnen von Kennzahlen auf einer Stammes-Übersichts-Seite.",
+      "desc": "Berechnet Kennzahlen auf Stammesprofilen und in der Mitgliederliste des eigenen Stammes.",
       "defaultEnabled": true,
       "compliance": "legal"
     },
@@ -331,7 +331,7 @@
         "url": "modules/buildQueue.js",
         "id": "buildQueue",
         "title": "Hauptgebäude: Ausbau-Bot",
-        "desc": "Baut automatisch Gebäude aus. Besonders nützlich für das Early-Game.",
+        "desc": "Baut nach benennbaren Vorlagen. Mit Umschalt + Doppelklick auf ein Gebäude fügst du alle Stufen bis zur Zielstufe hinzu.",
         "defaultEnabled": false,
         "compliance": "illegal"
       }

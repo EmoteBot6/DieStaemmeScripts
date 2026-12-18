@@ -28,6 +28,107 @@
   let cancelRecruitLoop = null;   // canceller returned by gateInterval
   let cancelOneShotKick = null;   // canceller returned by gateTimeout
   let cancelReturnTmo = null;     // canceller for the "return" navigation
+  let running = null;
+
+  const game = typeof game_data !== 'undefined' ? game_data :
+    (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window).game_data;
+  const massPage = new URL(location.href).searchParams.get('mode') === 'mass';
+  const presetKey = game?.world && game.player?.id
+    ? 'dsTools.recruit.' + game.world + '.' + game.player.id : null;
+  const unitNames = new Set(Array.isArray(game?.units) ? game.units :
+    ['spear', 'sword', 'axe', 'archer', 'spy', 'light', 'marcher', 'heavy', 'ram', 'catapult']);
+  const submitSelector = 'input[type="submit"][value="Rekrutieren"]';
+
+  function readPreset() {
+    if (!presetKey) return null;
+    try {
+      const raw = localStorage.getItem(presetKey);
+      if (!raw) return null;
+      const values = JSON.parse(raw);
+      return values && typeof values === 'object' && !Array.isArray(values) ? values : {};
+    } catch { return {}; }
+  }
+
+  function villageFields() {
+    const fields = [];
+    for (const form of document.forms) {
+      if (!form.querySelector(submitSelector)) continue;
+      for (const input of form.querySelectorAll('input[name]')) {
+        if (!['text', 'number'].includes(input.type) || input.disabled || input.readOnly) continue;
+        // Only accept unit fields containing a village ID, e.g. units[123][spear].
+        const parts = input.name.split(/[\[\]_-]+/).filter(Boolean);
+        if (parts.length === 3 && ['units', 'train', 'recruit'].includes(parts[0])) parts.shift();
+        if (parts.length !== 2) continue;
+        const unit = parts.find(part => unitNames.has(part));
+        const village = parts.find(part => /^[1-9]\d*$/.test(part));
+        if (unit && village) fields.push({ input, key: village + '.' + unit });
+      }
+    }
+    return fields;
+  }
+
+  function addPresetControls(container, toggle) {
+    if (!massPage || !presetKey) return;
+    const save = document.createElement('button');
+    const clear = document.createElement('button');
+    save.type = clear.type = 'button';
+    save.textContent = 'Dorfwerte merken';
+    clear.textContent = 'Löschen';
+    const status = document.createElement('span');
+    function refresh() {
+      const preset = readPreset();
+      status.textContent = preset ? 'Dorfwerte aktiv' : 'Standard';
+      save.disabled = recruitingEnabled;
+      clear.disabled = recruitingEnabled || !preset;
+      save.title = recruitingEnabled ? 'Zum Bearbeiten Rekrutierung ausschalten' : 'Eingaben der aktuellen Seite speichern';
+    }
+    save.onclick = () => {
+      const fields = villageFields();
+      const next = { ...readPreset() };
+      if (!fields.length) return alert('Keine dorfbezogenen Einheitenfelder gefunden.');
+      for (const { input, key } of fields) {
+        const value = input.value.trim();
+        if (!/^\d*$/.test(value) || !Number.isSafeInteger(Number(value)) || input.validity.badInput) {
+          return alert('Bitte nur ganze, nicht negative Einheitenzahlen eingeben.');
+        }
+        if (Number(value) > 0) next[key] = Number(value);
+        else delete next[key];
+      }
+      if (!Object.keys(next).length) return alert('Bitte zuerst Einheitenzahlen eintragen.');
+      localStorage.setItem(presetKey, JSON.stringify(next));
+      refresh();
+    };
+    clear.onclick = () => {
+      localStorage.removeItem(presetKey);
+      refresh();
+    };
+    toggle.addEventListener('click', refresh);
+    refresh();
+    const controls = document.createElement('div');
+    controls.style.flexBasis = '100%';
+    controls.append(status, ' ', save, ' ', clear);
+    container.style.flexWrap = 'wrap';
+    container.style.maxWidth = '300px';
+    container.appendChild(controls);
+  }
+
+  function fillPreset(preset) {
+    const fields = villageFields();
+    const forms = new Set();
+    for (const { input, key } of fields) {
+      const value = preset[key];
+      if (Number.isSafeInteger(value) && value > 0) forms.add(input.form);
+    }
+    for (const { input, key } of fields) {
+      if (!forms.has(input.form)) continue;
+      const value = preset[key];
+      input.value = Number.isSafeInteger(value) && value > 0 ? String(value) : '';
+      for (const type of ['input', 'keyup', 'change']) {
+        input.dispatchEvent(new Event(type, { bubbles: true }));
+      }
+    }
+    return Array.from(forms, form => form.querySelector(submitSelector));
+  }
 
   // ---- UI -------------------------------------------------------------------
   function styleLikeAutoScavenge(btn, isOn) {
@@ -94,32 +195,52 @@
     container.appendChild(toggleButton);
     container.appendChild(delayLabel);
     container.appendChild(delayInput);
-    document.body.appendChild(container);
+    addPresetControls(container, toggleButton);
+    if (window.DSUI?.appendPanel) window.DSUI.appendPanel(container);
+    else document.body.appendChild(container);
   }
 
   // ---- Core actions (all gated) --------------------------------------------
   async function clickRecruitButtons() {
+    if (running || !recruitingEnabled) return;
+    const run = {};
+    running = run;
+    try {
+      await recruit(run);
+    } finally {
+      if (running === run) running = null;
+    }
+  }
+
+  async function recruit(run) {
+    const preset = readPreset();
+    let presetButtons;
+    if (preset) {
+      if (!massPage || !guardAction(() => { presetButtons = fillPreset(preset); })) return;
+      if (!presetButtons.length) return;
+    }
+
     // 1) Fill rows: click all "Truppen einfügen" buttons (staggered & guarded)
-    const fillButtons = Array.from(document.querySelectorAll('input[type="button"][value="Truppen einfügen"]'));
+    const fillButtons = preset ? [] : Array.from(document.querySelectorAll('input[type="button"][value="Truppen einfügen"]'));
     if (fillButtons.length) {
       for (let i = 0; i < fillButtons.length; i++) {
         const btn = fillButtons[i];
-        guardAction(() => btn?.click());
+        if (running !== run || !guardAction(() => btn?.click())) return;
         // gentle stagger to avoid burst traffic
-        await new Promise(r => gateTimeout(r, 120));
+        await new Promise(r => setTimeout(r, 120));
       }
     }
 
-    // 2) Small wait to allow DOM to update (still gated)
-    await new Promise(r => gateTimeout(r, 500));
+    // Let the DOM update. Check cancellation and the guard again before each submit.
+    await new Promise(r => setTimeout(r, 500));
 
     // 3) Click all "Rekrutieren" submit buttons (staggered & guarded)
-    const recruitButtons = Array.from(document.querySelectorAll('input[type="submit"][value="Rekrutieren"]'));
+    const recruitButtons = presetButtons || Array.from(document.querySelectorAll(submitSelector));
     if (recruitButtons.length) {
       for (let i = 0; i < recruitButtons.length; i++) {
         const btn = recruitButtons[i];
-        guardAction(() => btn?.click());
-        await new Promise(r => gateTimeout(r, 140));
+        if (running !== run || !btn?.isConnected || !guardAction(() => btn.click())) return;
+        await new Promise(r => setTimeout(r, 140));
       }
       // Done
       console.log('[AutoRecruit] ✅ Rekrutierung ausgeführt.');
@@ -150,6 +271,7 @@
   }
 
   function stopRecruiting() {
+    running = null;
     if (typeof cancelRecruitLoop === 'function') cancelRecruitLoop();
     cancelRecruitLoop = null;
 
@@ -186,6 +308,8 @@
 
   // ---- Boot -----------------------------------------------------------------
   function boot() {
+    if (document.getElementById('dsu-auto-recruit')) return;
+    window.DS_BotGuard?.onChange?.(active => { if (active) running = null; });
     createControlPanel();
     if (recruitingEnabled) startRecruiting();
   }

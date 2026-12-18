@@ -36,10 +36,10 @@ function rbBindInput(id) {
   const data = rbLoadSettings();
 
   if (data[id] !== undefined) {
-    el.placeholder = data[id];
-    el.value = "";
     if (el.type === "checkbox") {
       el.checked = !!data[id];
+    } else {
+      el.value = data[id];
     }
   }
 
@@ -151,7 +151,7 @@ function createMainInterface() {
 
       <tr>
         <td>Include incoming transports</td>
-        <td><input type="checkbox" id="include_incoming"></td>
+        <td><input type="checkbox" id="include_incoming" checked></td>
       </tr>
 
       <tr>
@@ -223,34 +223,27 @@ function createMainInterface() {
     btn.addEventListener("click", (e) => {
       e.preventDefault();
       if (typeof balancingResources === "function") {
-        balancingResources();
+        balancingResources().catch(err => {
+          console.error("[Resource Balancer]", err);
+          UI.ErrorMessage("Ressourcendaten konnten nicht geladen oder berechnet werden.", 6000);
+        });
       } else {
         UI.ErrorMessage("balancingResources() ist nicht verfügbar.", 6000);
       }
     });
   }
 
-  const saved = rbLoadSettings();
-
-  Object.entries(saved).forEach(([key, val]) => {
-    const el = document.getElementById(key);
-    if (!el) return;
-
-    if (el.type === "checkbox") {
-      el.checked = !!val;
-    } else {
-      el.value = val;
-    }
-  });
+  contentCell.querySelectorAll("#rb_panel input[id]").forEach(el => rbBindInput(el.id));
 }
 
 async function balancingResources() {
-  const time_construction_total = rbRead("time_construction", 20);
-  const averageFactor = rbRead("resources_factor", 0.5);
-  const reserveMerchants = rbRead("nr_merchants_reserve", 0);
-  const nrClusters = Math.max(1, rbRead("nr_clusters", 1));
-  const merchantCapacity = rbRead("merchant_capacity", 1000);
+  const time_construction_total = Math.min(100, Math.max(0, Math.floor(rbRead("time_construction", 20))));
+  const averageFactor = Math.min(1, Math.max(0, rbRead("resources_factor", 0.5)));
+  const reserveMerchants = Math.max(0, Math.floor(rbRead("nr_merchants_reserve", 0)));
+  const nrClusters = Math.max(1, Math.floor(rbRead("nr_clusters", 1)));
+  const merchantCapacity = Math.max(1, Math.floor(rbRead("merchant_capacity", 1000)));
   const maxConstruction = rbRead("maximize_construction", false);
+  const includeIncoming = rbRead("include_incoming", true);
 
   console.log("RB SETTINGS", {
     time_construction_total,
@@ -262,13 +255,11 @@ async function balancingResources() {
   });
 
   $("#div_container").remove();
-  let { list_production, map_farm_usage } = await getDataProduction().catch(
-    (err) => alert(err)
-  );
-  let map_incoming = await getDataIncoming().catch((err) => alert(err));
-  let map_resources_get_AM_data = await getResourcesForAM(map_farm_usage).catch(
-    (err) => alert(err)
-  );
+  let { list_production, map_farm_usage } = await getDataProduction();
+  if (!list_production.length) return UI.ErrorMessage("Keine Dörfer gefunden.", 6000);
+  const map_incoming = includeIncoming ? await getDataIncoming() : new Map();
+  const hours = maxConstruction && averageFactor <= 0.5 ? 100 : time_construction_total;
+  const map_resources_get_AM_data = hours ? await getResourcesForAM(map_farm_usage, hours) : [];
   let list_production_home = JSON.parse(JSON.stringify(list_production));
 
   let map_resources_get_AM;
@@ -295,7 +286,7 @@ async function balancingResources() {
   console.log("kmeans_coords");
   console.log(kmeans_coords);
   let options = {
-    numberOfClusters: nrClusters,
+    numberOfClusters: Math.min(nrClusters, kmeans_coords.length),
     maxIterations: 100,
   };
   let clusters = getClusters(kmeans_coords, options);
@@ -549,17 +540,12 @@ async function balancingResources() {
         list_production[i].stone -= list_launches[j].stone;
         list_production[i].iron -= list_launches[j].iron;
       }
-      list_production[i].result_wood =
-        list_production[i].wood - Math.round(avg_wood_total);
-      list_production[i].result_stone =
-        list_production[i].stone - Math.round(avg_stone_total);
-      list_production[i].result_iron =
-        list_production[i].iron - Math.round(avg_iron_total);
-      list_production[i].result_total =
-        list_production[i].result_wood +
-        list_production[i].result_stone +
-        list_production[i].result_iron;
     }
+    const village = list_production[i];
+    village.result_wood = village.wood - Math.round(avg_wood_total);
+    village.result_stone = village.stone - Math.round(avg_stone_total);
+    village.result_iron = village.iron - Math.round(avg_iron_total);
+    village.result_total = village.result_wood + village.result_stone + village.result_iron;
   }
   list_production.sort((o1, o2) => {
     return o1.result_total > o2.result_total
@@ -651,7 +637,7 @@ async function balancingResources() {
 
   createMainInterface();
 
-  $("#div_tables").show();
+  $("#div_tables").prop("hidden", false).show();
   createTable(
     list_launches_mass,
     obj_stats,
@@ -747,7 +733,7 @@ function calculateLaunches(
       let name = list_prod[j].name;
       let id = list_prod[j].id;
       let merchants = list_prod[j].merchants;
-      merchants -= reserveMerchants;
+      merchants = Math.max(0, merchants - reserveMerchants);
 
       let capacity = list_prod[j].capacity * 0.95;
       let capacity_travel = merchants * merchantCapacity;
@@ -806,7 +792,7 @@ function calculateLaunches(
 
       // console.log("total_res_available",total_res_available)
       let norm_factor =
-        capacity_travel <= total_res_available
+        total_res_available > 0 && capacity_travel <= total_res_available
           ? capacity_travel / total_res_available
           : 1; //normalize to the number of merchant available
       let send_wood = 0,
@@ -1691,6 +1677,7 @@ function createTableResults(list_production) {
       greenColorEven = "#026440"; //green
     let redColor = "#5f0000",
       redColorEven = "#9a0000"; //red
+    let header_status_wood, header_status_stone, header_status_iron;
 
     if (i % 2 != 0) {
       header_status_wood =
@@ -1923,10 +1910,10 @@ function sendResources(target_id, data) {
 
 /////////////////////////////////////////////////////////////////function for getting resources for AM buildings//////////////////////////////////////////////////
 
-async function getResourcesForAM(map_farm_usage) {
+async function getResourcesForAM(map_farm_usage, time_construction_total) {
   let { map_construction_templates, map_coord_templates, map_priortize_farm } =
-    await getTemplates().catch((e) => alert(e));
-  let map_buildings_data = await getDataBuildings().catch((e) => alert(e));
+    await getTemplates();
+  let map_buildings_data = await getDataBuildings();
 
   let map_constants_buildings = getConstantsTwBuildings();
   console.log("map_construction_templates", map_construction_templates);
@@ -1934,7 +1921,6 @@ async function getResourcesForAM(map_farm_usage) {
   console.log("map_buildings_data", map_buildings_data);
   console.log("map_constants_buildings", map_constants_buildings);
 
-  let time_construction_total = 100;
   let list_map_resources_get_AM = [];
 
   return new Promise((resolve, reject) => {
@@ -1944,9 +1930,8 @@ async function getResourcesForAM(map_farm_usage) {
       current_time_construction++
     ) {
       let map_resources_get_AM = new Map();
-      let map_buildings = new Map(
-        JSON.parse(JSON.stringify(Array.from(map_buildings_data.entries())))
-      );
+      // Values are numeric levels and queue times.
+      let map_buildings = new Map(map_buildings_data);
 
       //add construction time for each building
       Array.from(map_buildings.keys()).forEach((key) => {
@@ -2075,9 +2060,9 @@ async function getResourcesForAM(map_farm_usage) {
 
 function getTemplates() {
   return new Promise((resolve, reject) => {
-    if (game_data.features.AccountManager.active == false) {
+    if (!game_data.features?.AccountManager?.active) {
       //AM is not active
-      resolve({
+      return resolve({
         map_coord_templates: new Map(),
         map_construction_templates: new Map(),
         map_priortize_farm: new Map(),
@@ -2667,6 +2652,12 @@ function calculateTimeAndResConstruction(hq, level, obj_data) {
 // https://github.com/shudima/dimas-kmeans/blob/master/dimas-kmeans.js
 
 function getClusters(data, options) {
+  // With one cluster the assignment is fixed. Only its centre needs computing.
+  if (options?.numberOfClusters === 1 && data.length) {
+    const cluster = { mean: data[0], data };
+    updateMean(cluster, defaultVectorFunction);
+    return [cluster];
+  }
   let result_cluster = [];
   let maxDistanceGlobal = 999999;
   let repeat = 50;

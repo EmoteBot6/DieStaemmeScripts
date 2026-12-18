@@ -1,5 +1,4 @@
 (function () {
-    console.log("hello");
     'use strict';
 
     const fmt = (n) => n.toLocaleString('de-DE');
@@ -44,10 +43,14 @@
         `);
     }
 
-    const wait = setInterval(() => {
-        if (document.getElementById('village_list')) {
-            clearInterval(wait);
+    if (document.querySelector('#village_list thead')) {
+        init();
+    } else {
+        const observer = new MutationObserver(() => {
+            if (!document.querySelector('#village_list thead')) return;
+            observer.disconnect();
             init();
-        }
-    }, 100);
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+    }
 })();

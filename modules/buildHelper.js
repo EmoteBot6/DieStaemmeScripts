@@ -155,11 +155,11 @@ function updateQue() {
             e.time = convertToSeconds(tdQue[1].innerText)
             e.resProd = e.building.match('stone|wood|iron') ? getResProduction(e.lvl, e.building) - getResProduction(e.lvl - 1, e.building) : 0
         }
-        let html = (e.resProd ? `<span id="xd_custom" style="color: green; float: right; margin-right: 0.7em;" data-title="zus\u00e4tzliche Produktion\nInsgesamt ${getResProduction(e.lvl, e.building)}">+${e.resProd}</span>` : '<span id="xd_custom"</span>')
+        let html = (e.resProd ? `<span id="xd_custom" style="color: green; float: right; margin-right: 0.7em;" data-title="zus\u00e4tzliche Produktion\nInsgesamt ${getResProduction(e.lvl, e.building)}">+${e.resProd}</span>` : '<span id="xd_custom"></span>')
         html = e.building.match('storage') ? `<span id="xd_custom" style="color: brown; float: right; margin-right: 0.7em;" data-title="Speicherkapazit\u00e4t"> ${numberWithCommas(getStorage(e.lvl))}</span>` : html
         html = e.building.match('farm') ? `<span id="xd_custom" style="color: blue; float: right; margin-right: 0.7em;" data-title="Maximale Bev\u00f6lkerung"> ${getFarm(e.lvl)}</span>` : html
         html = e.building.match('market') ? `<span id="xd_custom" style="color: blue; float: right; margin-right: 0.7em;" data-title="H\u00e4ndleranzahl"> ${getMarket(e.lvl)}</span>` : html
-        $(tdQue[0]).html(tdQue[0].innerHTML + html)
+        tdQue[0].insertAdjacentHTML('beforeend', html)
     }
     )
     if ($('.btn-instant,.btn-btr,.btn-bcr').length !== 0) {
@@ -168,7 +168,7 @@ function updateQue() {
             let combinedProd = que.filter(index=>index >= i).get().reduce((a,b)=>a + b.resProd, 0)
             let moreRes = Math.round(combinedProd * (e.time / 2 / 3600))
             let html = moreRes !== 0 && !(e.time < 300 && i > 0) ? `<span id="xd_custom" style="color: green;" data-title="zus\u00e4tzliche Rohstoffe produziert bei verk\u00fcrzung und gleichbleibender Bauschleife">+${moreRes}</span>` : ''
-            $(tdQue[2]).html(tdQue[2].innerHTML + html)
+            tdQue[2]?.insertAdjacentHTML('beforeend', html)
         }
         )
     }
@@ -253,11 +253,11 @@ function updateBuildingInfo() {
                     return reduced
                 }
                 let html = (isProd ? `<span id="xd_custom" style="color: green; float: right; margin-right: 0.7em;" data-title="Produktion bei Level ${next_lvl} = ${getResProduction(next_lvl, building_name)} \nKosten armotisiert in ${Math.round((gesamt - questAdaption(costTable)) / resProd * 10) / 10}h
-                            ${!isPPWorld ? '' : ('\noder mit -20% in ' + (Math.round(((gesamt * 0.8) - questAdaption(costTable)) / resProd * 10) / 10) + 'h')}">+${resProd}</span>` : '<span id="xd_custom"</span>')
+                            ${!isPPWorld ? '' : ('\noder mit -20% in ' + (Math.round(((gesamt * 0.8) - questAdaption(costTable)) / resProd * 10) / 10) + 'h')}">+${resProd}</span>` : '<span id="xd_custom"></span>')
                 html = building_name.match('storage') ? `<span id="xd_custom" style="color: brown; float: right; margin-right: 0.7em;" data-title="Speicherkapazit\u00e4t bei Level ${next_lvl}"> ${numberWithCommas(getStorage(next_lvl))}</span>` : html
                 html = building_name.match('farm') ? `<span id="xd_custom" style="color: blue; float: right; margin-right: 0.7em;" data-title="Maximale Bev\u00f6lkerung bei Level ${next_lvl}"> ${getFarm(next_lvl)}</span>` : html
                 html = building_name.match('market') ? `<span id="xd_custom" style="color: blue; float: right; margin-right: 0.7em;" data-title="H\u00e4ndleranzahl bei Level ${next_lvl} \n +${next_lvl !== 0 ? getMarket(next_lvl) - getMarket(next_lvl - 1) : getMarket(next_lvl)} H\u00e4ndler"> ${getMarket(next_lvl)}</span>` : html
-                $(spalten[0]).html(spalten[0].innerHTML + html)
+                spalten[0].insertAdjacentHTML('beforeend', html)
             }
         }
     }

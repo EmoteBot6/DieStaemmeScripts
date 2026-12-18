@@ -3,10 +3,10 @@
   'use strict';
 
 
-    /*if (window.location.href.indexOf('screen=ally&mode=members') < 0) {
-        //relocate
-        window.location.assign(game_data.link_base_pure + "ally&mode=members");
-    }*/
+    const params = new URL(location.href).searchParams;
+    const ownMembers = params.get('screen') === 'ally' && params.get('mode') === 'members';
+    const tribeInfo = params.get('screen') === 'info_ally';
+    if (!ownMembers && !tribeInfo && params.get('screen') !== 'ranking') return;
     // Sophie "Shinko to Kuma"
     var tribeTable = '';
     var rowStart = 1;
@@ -17,7 +17,7 @@
     var csvTable = "";
     var statsEnabled = {};
     
-    let width=$("#contentContainer")[0].clientWidth;
+    let width = document.getElementById('contentContainer')?.clientWidth || 0;
 
 
     if (localStorage.getItem("tribeStatsEnabled") == null) {
@@ -78,7 +78,7 @@
                 "ODA": "BGA",
                 "ODD": "BGV",
                 "ODS": "BGU",
-                "Loot": "GeplÃ¼ndert",
+                "Loot": "Geplündert",
                 "Gathered": "Gesammelt",
                 "Combined": "Insgesamt ",
                 "ODATotal": "ODA TOTAL",
@@ -100,21 +100,23 @@
             }
     }
 
-    if (window.location.href.indexOf('screen=ally&mode=members') > -1) {
-        //members own tribe
-        tribeTable = "#content_value table.vis";
-        rowStart = 3;
-        columnStart = 6;
-        columnName = 0;
-        rows = $($("table .vis")[2]).find('tr');
-    }
-    if (window.location.href.indexOf('&screen=info_ally') > -1) {
-        //any tribe
-        tribeTable = ".vis:eq(" + (2 + $(".bbcodetable").length) + ")";
-        rowStart = 1;
-        columnStart = 4;
-        columnName = 0;
-        rows = $($("table .vis")[1]).find('tr');
+    if (ownMembers || tribeInfo) {
+        // Keep the table stable when the settings table is inserted above it.
+        const tables = Array.from(document.querySelectorAll('#content_value table.vis'));
+        const memberLink = 'a[href*="screen=info_player"]';
+        let members = [];
+        for (const table of tables) {
+            const players = Array.from(table.rows).filter(row =>
+                row.rowIndex > 0 && row.querySelector(memberLink)?.closest('tr') === row);
+            if (players.length > members.length) members = players;
+        }
+        if (!members.length) return;
+        const table = members[0].closest('table');
+        table.dataset.dsTribeStats = '1';
+        tribeTable = 'table[data-ds-tribe-stats="1"]';
+        rowStart = members[0].rowIndex;
+        columnStart = members[0].cells.length;
+        rows = $(members);
     }
     if ((window.location.href.indexOf('screen=ranking&mode=player') > -1 || window.location.href.indexOf('screen=ranking&mode=con_player') > -1) || (window.location.href.indexOf('screen=ranking') > -1 && window.location.href.indexOf('&mode') == -1)) {
         //any player
@@ -171,8 +173,9 @@
     var names = [];
     var html = "<div style='width:500px'>";
     if (typeof customNames == 'undefined') {
-        for (var i = 1; i < rows.length; i++) {
-            names.push($(rows[i]).find('a')[0].innerText.trim().split(' ').join('+'));
+        for (var i = ownMembers || tribeInfo ? 0 : 1; i < rows.length; i++) {
+            const link = rows[i].querySelector('a[href*="screen=info_player"]') || rows[i].querySelector('a');
+            if (link) names.push(encodeURIComponent(link.textContent.trim()));
         }
     }
     else {
@@ -189,6 +192,12 @@
         html += `</table></div>`
         names = customNames;
         //$("#contentContainer").eq(0).prepend(html);
+    }
+
+    function statRow(index) {
+        return (ownMembers || tribeInfo) && typeof rows !== 'number'
+            ? rows.eq(index - rowStart)
+            : $(tribeTable + ' tr').eq(index);
     }
 
     function getData() {
@@ -225,32 +234,6 @@
   let titleCount = 0;
 
 
-        console.log("collecting data")
-        $("#getData").prop('disabled', true);
-        //save checkboxes to localstorage
-        for (var i = 0; i < Object.keys(statsEnabled).length; i++) {
-            console.log("Current stat:" + Object.keys(statsEnabled)[i]);
-            console.log("Set to: " + $(`:checkbox#${Object.keys(statsEnabled)[i]}`).is(":checked"))
-            statsEnabled[Object.keys(statsEnabled)[i]] = $(`:checkbox#${Object.keys(statsEnabled)[i]}`).is(":checked");
-        }
-        localStorage.setItem("tribeStatsEnabled", JSON.stringify(statsEnabled));
-
-        linksODS = [];
-        linksODD = [];
-        linksODA = [];
-        linksODSTotal = [];
-        linksODDTotal = [];
-        linksODATotal = [];
-        linksLoot = [];
-        linksGathering = [];
-        ODSperPlayer = [];
-        ODDperPlayer = [];
-        ODAperPlayer = [];
-        ODSTotalperPlayer = [];
-        ODDTotalperPlayer = [];
-        ODATotalperPlayer = [];
-        lootperPlayer = [];
-        gatheredperPlayer = [];
         for (var i = 0; i < names.length; i++) {
             if (statsEnabled.ODA) linksODA.push("/game.php?screen=ranking&mode=in_a_day&type=kill_att&name=" + names[i]);
             if (statsEnabled.ODD) linksODD.push("/game.php?screen=ranking&mode=in_a_day&type=kill_def&name=" + names[i]);
@@ -264,11 +247,10 @@
         titleCount = 0;
         for (var i = 0; i < Object.keys(statsEnabled).length; i++) {
             if (statsEnabled[Object.keys(statsEnabled)[i]]) {
-                $(tribeTable + " tr").eq(rowStart - 1).append("<th onclick='sortTableTest(" + (columnStart + titleCount) + ")'>" + langShinko[Object.keys(langShinko)[i]] + "</th>");
+                $($(tribeTable)[0].rows[rowStart - 1]).append("<th onclick='sortTableTest(" + (columnStart + titleCount) + ")'>" + langShinko[Object.keys(langShinko)[i]] + "</th>");
                 titleCount++;
             }
         }
-        $(tribeTable).eq(rowStart - 1).attr('id', 'tableMembers');
         $("#contentContainer").eq(0).prepend(`
         <div id="progressbar" class="progress-bar progress-bar-alive">
         <span id="count" class="label">0/${names.length}</span>
@@ -291,9 +273,9 @@
 
         },
             () => {
-                $("#progress").css("width", `${(linksODA.length) / linksODA.length * 100}%`);
+                $("#progress").css("width", "100%");
                 for (var o = rowStart; o < ODAperPlayer.length + rowStart; o++) {
-                    $(tribeTable + " tr").eq(o).append("<td title=" + ODAperPlayer[o - rowStart][1] + ">" + ODAperPlayer[o - rowStart][0] + "</td>")
+                    statRow(o).append("<td title=" + ODAperPlayer[o - rowStart][1] + ">" + ODAperPlayer[o - rowStart][0] + "</td>")
                 }
                 //ODD
                 $.getAll(linksODD, (i, data) => {
@@ -308,7 +290,7 @@
                 },
                     () => {
                         for (var o = rowStart; o < ODDperPlayer.length + rowStart; o++) {
-                            $(tribeTable + " tr").eq(o).append("<td title=" + ODDperPlayer[o - rowStart][1] + ">" + ODDperPlayer[o - rowStart][0] + "</td>")
+                            statRow(o).append("<td title=" + ODDperPlayer[o - rowStart][1] + ">" + ODDperPlayer[o - rowStart][0] + "</td>")
                         }
                         //ODS
                         $.getAll(linksODS, (i, data) => {
@@ -323,7 +305,7 @@
                         },
                             () => {
                                 for (var o = rowStart; o < ODSperPlayer.length + rowStart; o++) {
-                                    $(tribeTable + " tr").eq(o).append("<td title=" + ODSperPlayer[o - rowStart][1] + ">" + ODSperPlayer[o - rowStart][0] + "</td>")
+                                    statRow(o).append("<td title=" + ODSperPlayer[o - rowStart][1] + ">" + ODSperPlayer[o - rowStart][0] + "</td>")
                                 }
 
                                 //loot
@@ -339,7 +321,7 @@
                                 },
                                     () => {
                                         for (var o = rowStart; o < lootperPlayer.length + rowStart; o++) {
-                                            $(tribeTable + " tr").eq(o).append("<td title=" + lootperPlayer[o - rowStart][1] + ">" + lootperPlayer[o - rowStart][0] + "</td>")
+                                            statRow(o).append("<td title=" + lootperPlayer[o - rowStart][1] + ">" + lootperPlayer[o - rowStart][0] + "</td>")
                                         }
                                         //gathering
                                         $.getAll(linksGathering, (i, data) => {
@@ -354,14 +336,16 @@
                                         },
                                             () => {
                                                 for (var o = rowStart; o < gatheredperPlayer.length + rowStart; o++) {
-                                                    $(tribeTable + " tr").eq(o).append("<td title=" + gatheredperPlayer[o - rowStart][1] + ">" + gatheredperPlayer[o - rowStart][0] + "</td>")
-                                                    //only show combined if loot and gathering are collected
-                                                    if (statsEnabled["Loot"] == true && statsEnabled["Gathering"] == true) {
-                                                        $(tribeTable + " tr").eq(o).append("<td>" + numberWithCommas(parseInt(gatheredperPlayer[o - rowStart][0].split(",").join("")) + parseInt(lootperPlayer[o - rowStart][0].split(",").join(""))) + "</td>")
-                                                    }
-                                                    else {
-                                                        if (statsEnabled["Combined"] == true)
-                                                            $(tribeTable + " tr").eq(o).append("<td>Need both Loot and Gathering enabled to see this column</td>")
+                                                    statRow(o).append("<td title=" + gatheredperPlayer[o - rowStart][1] + ">" + gatheredperPlayer[o - rowStart][0] + "</td>")
+                                                }
+                                                if (statsEnabled.Combined) {
+                                                    for (let i = 0; i < names.length; i++) {
+                                                        const loot = lootperPlayer[i]?.[0];
+                                                        const gathered = gatheredperPlayer[i]?.[0];
+                                                        const value = loot && gathered
+                                                            ? numberWithCommas(Number(loot.replace(/,/g, '')) + Number(gathered.replace(/,/g, '')))
+                                                            : 'Need both Loot and Gathering enabled to see this column';
+                                                        statRow(rowStart + i).append($('<td>').text(value));
                                                     }
                                                 }
                                                 // ODA total
@@ -385,7 +369,7 @@
                                                 },
                                                     () => {
                                                         for (var o = rowStart; o < ODATotalperPlayer.length + rowStart; o++) {
-                                                            $(tribeTable + " tr").eq(o).append("<td>" + numberWithCommas(ODATotalperPlayer[o - rowStart]) + "</td>")
+                                                            statRow(o).append("<td>" + numberWithCommas(ODATotalperPlayer[o - rowStart]) + "</td>")
                                                         }
 
                                                         // ODD total
@@ -409,7 +393,7 @@
                                                         },
                                                             () => {
                                                                 for (var o = rowStart; o < ODDTotalperPlayer.length + rowStart; o++) {
-                                                                    $(tribeTable + " tr").eq(o).append("<td>" + numberWithCommas(ODDTotalperPlayer[o - rowStart]) + "</td>")
+                                                                    statRow(o).append("<td>" + numberWithCommas(ODDTotalperPlayer[o - rowStart]) + "</td>")
                                                                 }
 
                                                                 // ODS total
@@ -433,7 +417,7 @@
                                                                 },
                                                                     () => {
                                                                         for (var o = rowStart; o < ODSTotalperPlayer.length + rowStart; o++) {
-                                                                            $(tribeTable + " tr").eq(o).append("<td>" + numberWithCommas(ODSTotalperPlayer[o - rowStart]) + "</td>")
+                                                                            statRow(o).append("<td>" + numberWithCommas(ODSTotalperPlayer[o - rowStart]) + "</td>")
                                                                         }
 
                                                                         $("#progressbar").remove();
@@ -485,7 +469,7 @@
 
     function sortTableTest(n) {
         var table, rows, switching, i, x, y, shouldSwitch, dir, switchcount = 0;
-        table = document.getElementById("tableMembers");
+        table = $(tribeTable)[0];
         switching = true;
         // Set the sorting direction to ascending:
         dir = "desc";
@@ -497,13 +481,14 @@
             rows = table.rows;
             /* Loop through all table rows (except the
             first, which contains table headers): */
-            for (i = 1; i < (rows.length - 1); i++) {
+            for (i = rowStart; i < (rows.length - 1); i++) {
                 // Start by saying there should be no switching:
                 shouldSwitch = false;
                 /* Get the two elements you want to compare,
                 one from current row and one from the next: */
                 x = rows[i].getElementsByTagName("td")[n];
                 y = rows[i + 1].getElementsByTagName("td")[n];
+                if (!x || !y) continue;
                 /* Check if the two rows should switch place,
                 based on the direction, asc or desc: */
                 if (dir == "asc") {
@@ -652,7 +637,7 @@ $box.append($spoiler);
     const btnId = 'dsu-open-stats';
     if (document.getElementById(btnId)) return;
 
-    const h2 = document.querySelector('#content_value > h2');
+    const h2 = document.querySelector('#content_value > h2') || $(tribeTable)[0];
     if (!h2) return;
 
     const wrap = document.createElement('div');
@@ -662,7 +647,7 @@ $box.append($spoiler);
       'style="display:inline-flex;align-items:center;gap:6px;">' +
       '<span>Statistiken</span></a>';
 
-    h2.insertAdjacentElement('afterend', wrap);
+    h2.insertAdjacentElement(h2.tagName === 'H2' ? 'afterend' : 'beforebegin', wrap);
     document.getElementById(btnId).addEventListener('click', function(e){
       e.preventDefault();
       buildStatsUIOnce();

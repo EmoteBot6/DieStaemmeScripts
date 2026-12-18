@@ -23,22 +23,21 @@
 
   // -----------------------------
   // >>> DEIN POPUP-INHALT <<<
-  // Ändere hier was -> Digest ändert sich -> Popup erscheint wieder
+  // Für eine neue Ankündigung die ID ändern.
   // -----------------------------
   const POPUP = {
     enabled: true,
-    id: "2026-02-22-support-announcement-v3",
-    title: "DS-Tools - Ankündigung",
-    headline: `Danke für euren Support!`,
+    id: "2026-12-18-comeback-3.5.0",
+    title: "SpeckMichs DS-Tools",
+    headline: "Wir sind wieder am Start! 🎉",
     profileImage:
       "https://pbs.twimg.com/profile_images/1456997417807716357/oX-R0v9l_400x400.png",
     headerNote:
-      "Freut mich riesig, dass du das Tool aktiv nutzt.",
+      "Die Pause ist rum und ich hab wieder Bock, an den Tools zu schrauben.",
+    updateTitle: "Neu in 3.5.0",
     body: [
-      "Ich mache eine Die-Stämme-Pause, daher wird das Tool vermutlich vorerst nicht mehr aktiv weiterentwickelt. Die Zeit mit euch und die Entwicklung an dem Projekt hat mir wirklich viel Spaß gemacht.",
-      "Wenn ihr dringende Umsetzungswünsche oder Ideen habt, meldet euch gerne direkt bei mir über Discord oder auf Buy Me a Coffee. Über jede Unterstützung freue ich mich wirklich sehr.",
-      "Das Repository bleibt natürlich offen: Ihr könnt gerne auf GitHub beitragen, Pull Requests erstellen und Issues anlegen. Ich schaue mir PRs definitiv an.",
-      "Wenn euch das Tool hilft, teilt es gern mit Freunden, Familie und euren Stammesmitgliedern.",
+      "Ihr könnt jetzt die Farmdistanz begrenzen und beim Rekrutieren die Mengen pro Dorf speichern. Eure Bauvorlagen könnt ihr auch endlich benennen.",
+      "Ihr habt ’ne Idee oder euch nervt was? Schreibt mir einfach auf Discord oder direkt in die GitHub-Issues. Ich freu mich über euer Feedback!",
     ],
     links: [
       {
@@ -55,37 +54,23 @@
       },
     ],
     supportLink: "https://buymeacoffee.com/emotebot",
-    footerNote:
-      "Danke für die gemeinsame Zeit. Dieses Popup erscheint nur einmal pro Ankündigung.",
+    footerNote: "Viel Spaß beim Zocken! Euer SpeckMich",
   };
-
-  // FNV-1a 32bit
-  function fnv1a32(str) {
-    let h = 0x811c9dc5;
-    for (let i = 0; i < str.length; i++) {
-      h ^= str.charCodeAt(i);
-      h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0;
-    }
-    return ("0000000" + h.toString(16)).slice(-8);
-  }
 
   const TOKEN = String(POPUP.id); // <-- nur diese ID entscheidet
   const STORE_KEY = "dsTools.notification.lastSeenId";
 
   async function getSeenToken() {
     try {
-      return await GM.getValue(STORE_KEY, "");
-    } catch {
-      return localStorage.getItem(STORE_KEY) || "";
-    }
+      if (localStorage.getItem(STORE_KEY) === TOKEN) return TOKEN;
+    } catch {}
+    try { return await GM.getValue(STORE_KEY, ""); } catch { return ""; }
   }
 
   async function setSeenToken(token) {
-    try {
-      await GM.setValue(STORE_KEY, token);
-    } catch {
-      localStorage.setItem(STORE_KEY, token);
-    }
+    // Ein sofortiger Reload darf die Bestätigung nicht verlieren.
+    try { localStorage.setItem(STORE_KEY, token); } catch {}
+    try { await GM.setValue(STORE_KEY, token); } catch {}
   }
 
   function buildInnerHtml() {
@@ -110,7 +95,7 @@
       <h2 style="margin:0 0 10px 0;">${POPUP.headline}</h2>
       <div style="font-size:12px; opacity:.85; margin-top:8px;">${POPUP.headerNote}</div>
       <table class="vis" style="width:100%; margin-bottom:12px;">
-        <tr><th>Ankündigung</th></tr>
+        <tr><th>${POPUP.updateTitle}</th></tr>
         <tr><td style="padding:8px 10px;">${body}</td></tr>
       </table>
       <div style="text-align:center; margin: 0 0 14px 0;">
@@ -125,43 +110,39 @@
     `;
   }
 
-  function observeClose(boxId, onClosed) {
-    const obs = new MutationObserver(() => {
-      if (!document.getElementById(boxId)) {
-        obs.disconnect();
-        onClosed();
-      }
-    });
-    obs.observe(document.body, { childList: true, subtree: true });
-  }
-
   function showViaDialog(onClosed) {
-    if (typeof Dialog?.show !== "function") return false;
+    if (typeof Dialog === "undefined" || typeof Dialog?.show !== "function") return false;
 
     const name = "ds_tools_notification";
     Dialog.show(name, buildInnerHtml());
 
     const boxId = `popup_box_${name}`;
-    observeClose(boxId, onClosed);
-
-    // OK-Button -> Dialog schließen
-    const handler = (ev) => {
-      const t = ev.target;
-      if (t && t.id === "ds_notif_ok") {
-        ev.preventDefault();
-        // close button exists in TW dialogs
-        const closeBtn = document.querySelector(`#${boxId} .popup_box_close`);
-        if (closeBtn) closeBtn.click();
-        else document.getElementById(boxId)?.remove();
-      }
-    };
-    document.addEventListener("click", handler, true);
-
-    // cleanup wenn geschlossen
-    observeClose(boxId, () => {
-      document.removeEventListener("click", handler, true);
+    function finish() {
+      observer.disconnect();
+      document.removeEventListener("click", handleClick, true);
       onClosed();
+    }
+
+    function handleClick(ev) {
+      const ok = ev.target.closest("#ds_notif_ok");
+      if (!ok && !ev.target.closest(`#${boxId} .popup_box_close`)) return;
+      finish();
+      if (!ok) return;
+      ev.preventDefault();
+      const closeBtn = document.querySelector(`#${boxId} .popup_box_close`);
+      if (closeBtn) closeBtn.click();
+      else document.getElementById(boxId)?.remove();
+    }
+
+    // Auch beim Schließen per Escape oder über das Spiel aufräumen.
+    const observer = new MutationObserver(() => {
+      const box = document.getElementById(boxId);
+      if (!box || box.hidden || box.style.display === "none") finish();
     });
+    const box = document.getElementById(boxId);
+    if (box) observer.observe(box, { attributes: true, attributeFilter: ["hidden", "style"] });
+    observer.observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("click", handleClick, true);
 
     return true;
   }
@@ -198,8 +179,8 @@
 
     const close = (ev) => {
       ev?.preventDefault?.();
-      wrap.remove();
       onClosed();
+      wrap.remove();
     };
 
     wrap

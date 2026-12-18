@@ -143,8 +143,8 @@
    * BUTTON INJECTION
    *****************************************************************/
   function injectButtons(nr, line) {
-    if ($(line).data('incOrganizer')) return;
-    $(line).data('incOrganizer', true);
+    const $qc = $(line).find('.quickedit-content');
+    if (!$qc.length || $qc.find('.inc-org-btn').length) return;
 
     ensureCss();
 
@@ -164,8 +164,6 @@
     });
     html += '</span>';
 
-    const $qc = $(line).find('.quickedit-content');
-    if (!$qc.length) return;
     $qc.append(html);
 
     $qc.find('.inc-org-btn').on('click', function () {
@@ -238,7 +236,22 @@
   /*****************************************************************
    * OBSERVER + INIT
    *****************************************************************/
-  const observer = new MutationObserver(() => scan());
+  const tables = '#commands_incomings, #incomings_table';
+  let pending = false;
+  const observer = new MutationObserver(records => {
+    if (pending) return;
+    // Both tables may appear late or be replaced by an AJAX update.
+    const relevant = records.some(({ target, addedNodes }) =>
+      target.closest?.(tables) ||
+      Array.from(addedNodes).some(node => node.matches?.(tables) || node.querySelector?.(tables))
+    );
+    if (!relevant) return;
+    pending = true;
+    setTimeout(() => {
+      pending = false;
+      scan();
+    }, 150);
+  });
   observer.observe(document.body, { childList: true, subtree: true });
 
   scan();
