@@ -54,6 +54,20 @@ python3 -m http.server 8123
 
 Danach werden die Module aus dem lokalen Manifest geladen.
 
+### Tests vor dem Refactoring
+
+Für die Tests empfehlen wir Node.js 22 oder 24 mit npm. Im Projektordner laufen alle Prüfungen mit diesen Befehlen.
+
+```bash
+npm ci --ignore-scripts
+npx playwright install --only-shell chromium
+npm run test:all
+```
+
+Für schnelle Durchläufe reicht `npm test`. Mit `npm run test:browser` prüfst du die Oberfläche in Chromium. Die Tests verwenden lokale Beispieldaten und brauchen weder einen Spielaccount noch einen Webhook.
+
+Der [Tests-Workflow](.github/workflows/tests.yml) läuft bei Pushes und Pull Requests. [Die Testanleitung](tests/README.md) beschreibt die abgedeckten Abläufe, bekannte Probleme und die Fehlersuche.
+
 ---
 
 ## Mitmachen
