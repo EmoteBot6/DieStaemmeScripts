@@ -5,17 +5,17 @@
   const params = new URLSearchParams(location.search);
   if (params.get('screen') !== 'place') return;
 
-  const ASSETS = (window.DS_ASSETS_BASE || '').replace(/\/$/, '');
-  if (!ASSETS) {
-    console.error('[MassScav][FATAL] DS_ASSETS_BASE ist nicht gesetzt.');
+  // Skripte aus demselben Verzeichnis laden wie dieses Modul. Der CDN-Cache
+  // für UI-Assets kann noch eine ältere Version von master enthalten.
+  const moduleUrl = window.modules?.place?.find(entry => entry.id === 'calcMassScavenge')?.url;
+  if (!moduleUrl) {
+    console.error('[MassScav][FATAL] Modul-URL fehlt im Manifest.');
     return;
   }
 
   window.DSTools ||= {};
   const NS = (window.DSTools.massScavenge ||= {});
   if (NS.loading || NS.autoRunner) return;
-
-  const BASE = `${ASSETS}/modules/massScavenge`;
 
   // Auf dem Versammlungsplatz reicht der Schalter. Der Rechner braucht die
   // folgenden Module in genau dieser Reihenfolge.
@@ -30,7 +30,7 @@
     const loader = new ModuleLoader();
     for (const part of parts) {
       if (window.DS_BotGuard?.isActive()) return;
-      const url = `${BASE}/${part}.js`;
+      const url = new URL(`${part}.js`, moduleUrl).href;
       await loader.loadAll([url]);
       if (window.DS_BotGuard?.isActive()) return;
       if (part !== 'boot' && !NS[part]) {
