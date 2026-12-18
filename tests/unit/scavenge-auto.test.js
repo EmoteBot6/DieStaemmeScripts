@@ -153,6 +153,15 @@ test('mass auto ignores disabled send buttons', async t => {
   assert.deepEqual(sends, []);
 });
 
+test('a returning squad does not reload the page mid-plan', async t => {
+  const { sends, clock, navigations } = massRunner(t, true, { slots: 3, returns: [1] });
+  await clock.tickAsync(4000);
+  assert.deepEqual(sends, [900, 2400, 3900]);
+  assert.equal(navigations.length, 0);
+  await clock.tickAsync(3000);
+  assert.equal(navigations.length, 1);
+});
+
 for (const stop of [false, true]) {
   test('mass reload uses the earliest returning squad, stop before reload = ' + stop, async t => {
     const { d, clock, navigations } = massRunner(t, true, { slots: 0, returns: [20, 3, 10] });

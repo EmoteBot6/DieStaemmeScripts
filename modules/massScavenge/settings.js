@@ -75,9 +75,8 @@
     }
   }
 
-  function getVillageConfig(villageId) {
+  function getVillageConfig(villageId, st = loadSettings()) {
     const vKey = String(villageId);
-    const st = loadSettings();
     const perVillage = st.perVillage || {};
     const raw = perVillage[vKey] ?? st.appliedTemplate;
 

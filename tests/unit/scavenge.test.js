@@ -173,20 +173,107 @@ test('config parser retries after incomplete markup and handles quotes and paren
   assert.equal(massConfig.getVillageById('unknown'), null);
 });
 
-test('a blocked or modified form never consumes the village allowance', t => {
+test('active, unlocking and locked slots cannot be enabled by an inactive checkbox class', t => {
+  const { d, logic } = calculator(t, massScreen([village], 4));
+  const slots = d.querySelectorAll('td.option');
+  for (const [i, state] of ['active', 'active', 'unlocking', 'locked'].entries()) {
+    slots[i].classList.replace('option-inactive', 'option-' + state);
+    slots[i].querySelector('input').disabled = true;
+  }
+  d.querySelector('.btn-send').disabled = true;
+  assert.equal(logic.planNextSlot(), -1);
+  assert.equal(d.querySelectorAll('td.option input:disabled').length, 4);
+  assert.equal(d.querySelector('.status-inactive:checked'), null);
+  assert.ok(d.querySelector('.btn-send').disabled);
+});
+
+test('sameDuration reads the game option factors keyed by ID before splitting', t => {
+  const { d, logic, settings, massConfig } = calculator(t, massScreen([village], 2));
+  massConfig.parseMassConfig().options = { 1: { loot_factor: 0.25 }, 2: { loot_factor: 0.25 } };
+  settings.saveSettings({ scavengeMode: 'sameDuration' });
+  assert.equal(logic.planNextSlot(), 0);
+  assert.equal(d.querySelector('.unitsInput').value, '15');
+});
+
+test('a modified form or explicit block keeps Send disabled and preserves the batch for retry', t => {
   const { d, logic, settings } = calculator(t, massScreen([village]));
   settings.saveSettings({ appliedTemplate: { units: ['spear'], max: { spear: 20 } } });
   const input = d.querySelector('.unitsInput');
   const send = d.querySelector('.btn-send');
-  send.outerHTML = '<a class="btn-send" disabled>Senden</a>';
+  send.outerHTML = '<a class="btn-send" disabled aria-disabled="true">Senden</a>';
   assert.equal(logic.planNextSlot(), -1);
   assert.ok(d.querySelector('.btn-send[disabled]'));
-  d.querySelector('.btn-send').removeAttribute('disabled');
+  d.querySelector('.btn-send').removeAttribute('aria-disabled');
   input.addEventListener('change', () => { input.value = '30'; }, { once: true });
   assert.equal(logic.planNextSlot(), -1);
   assert.equal(d.querySelector('.status-inactive:checked'), null);
+  assert.ok(d.querySelector('.btn-send[disabled]'));
   assert.equal(logic.planNextSlot(), 0);
   assert.equal(input.value, '20');
+  assert.equal(d.querySelector('.btn-send').hasAttribute('disabled'), false);
+});
+
+test('mass batches resolve refreshed rows, skip newly locked slots and never reuse a pending slot', t => {
+  const { d, logic } = calculator(t, massScreen([village], 3));
+  const row = d.querySelector('#scavenge_village_13366');
+  assert.equal(logic.planNextSlot(), 0);
+  assert.equal(row.querySelector(':checked').closest('td').dataset.id, '1');
+  // Simulate a delayed update where slot 1 still looks free after a row refresh.
+  const replacement = row.cloneNode(true);
+  row.replaceWith(replacement);
+  replacement.cells[1].classList.replace('option-inactive', 'option-locked');
+  replacement.cells[1].querySelector('input').disabled = true;
+  assert.equal(logic.planNextSlot(), 0);
+  assert.equal(replacement.querySelector(':checked').closest('td').dataset.id, '3');
+  assert.equal(d.querySelector('.unitsInput').value, '10');
+  assert.equal(logic.planNextSlot(), -1);
+  assert.ok(replacement.cells[1].querySelector('input').disabled);
+});
+
+test('a reduced village limit between batches only allocates the remaining allowance', t => {
+  const { d, settings, logic } = calculator(t, massScreen([village], 2));
+  assert.equal(logic.planNextSlot(), 0);
+  assert.equal(d.querySelector('.unitsInput').value, '15');
+  settings.saveSettings({ perVillage: { 13366: { max: { spear: 25 } } } });
+  assert.equal(logic.planNextSlot(), 0);
+  assert.equal(d.querySelector('.unitsInput').value, '10');
+  assert.equal(d.querySelector(':checked').closest('td').dataset.id, '2');
+  assert.equal(logic.planNextSlot(), -1);
+});
+
+test('a smaller village becomes selectable when its own template is applied', t => {
+  const { d, logic } = calculator(t, massScreen([village,
+    { village_id: 2, unit_counts_home: { spear: 15 } },
+  ]));
+  const small = d.querySelector('#scavenge_village_2 td');
+  d.querySelector('.unitsInput').addEventListener('change', event => {
+    const available = Number(event.target.value) <= 15;
+    small.classList.toggle('option-inactive', available);
+    small.classList.toggle('option-unavailable', !available);
+  });
+  assert.equal(logic.planNextSlot(), 0);
+  assert.ok(small.classList.contains('option-unavailable'));
+  assert.equal(logic.planNextSlot(), 0);
+  assert.ok(small.querySelector('input').checked);
+  assert.equal(d.querySelector('.unitsInput').value, '15');
+});
+
+test('a large run processes its entire finite plan without reusing stale slots', async t => {
+  const villages = Array.from({ length: 52 }, (_, i) => ({
+    village_id: i + 1, unit_counts_home: { spear: i + 10 },
+  }));
+  const { d, w, logic, run, clock } = calculator(t, massScreen(villages));
+  w.DSMassScavenger = { isReady: () => true };
+  run(folder + 'autoRunner.js');
+  const sends = [];
+  d.querySelector('.btn-send').onclick = () => {
+    sends.push(Number(d.querySelector('.unitsInput').value));
+  };
+  w.DSTools.massScavenge.autoRunner.start();
+  assert.equal(logic.remainingBatches, 51);
+  await clock.tickAsync(85_000);
+  assert.deepEqual(sends, villages.map(v => v.unit_counts_home.spear));
+  assert.equal(w.DSTools.massScavenge.autoRunner.isActive(), false);
 });
 
 for (const mode of ['evenSplit', 'optimized', 'sameDuration']) {
@@ -221,11 +308,11 @@ for (const mode of ['evenSplit', 'optimized', 'sameDuration']) {
   });
 }
 
-// Fixed examples complement the invariants below. Routing every mode to
-// the same algorithm would otherwise still conserve troops.
+// The original calculator's first split, before any slots are consumed.
+// Recalculating after each send changes the last three amounts in both weighted modes.
 for (const [mode, expected] of [
-  ['sameDuration', [56, 22, 12, 10]],
-  ['optimized', [10, 30, 30, 30]],
+  ['sameDuration', [56, 23, 11, 10]],
+  ['optimized', [10, 21, 43, 26]],
   ['evenSplit', [25, 25, 25, 25]],
 ]) {
   test(mode + ' preserves the allocation for 100 spears across four slots', t => {

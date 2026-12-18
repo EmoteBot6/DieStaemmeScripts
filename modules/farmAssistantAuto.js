@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DS → AM Farm Auto Clicker
 // @namespace    speckmich.amfarm
-// @version      0.1.3
+// @version      0.1.4
 // @description  Auto-Klick für Farm-Assistent (A/B) mit UI + DSGuards
 // @match        https://*.die-staemme.de/game.php?*&screen=am_farm*
 // @run-at       document-idle
@@ -55,10 +55,15 @@
   function isClickable(btn) {
     if (!btn) return false;
     if (btn.offsetParent === null) return false;
-    if (btn.classList.contains('farm_icon_disabled')) return false;
-    if (btn.getAttribute('aria-disabled') === 'true') return false;
-    if (getComputedStyle(btn).pointerEvents === 'none') return false;
+    if (btn.closest('[disabled], [aria-disabled="true"], [inert], .disabled, .farm_icon_disabled')) return false;
+    const style = getComputedStyle(btn);
+    if (style.pointerEvents === 'none' || style.visibility === 'hidden') return false;
     return true;
+  }
+
+  function availableButton(row, key) {
+    return Array.from(row.querySelectorAll('.farm_icon_' + key))
+      .find(btn => isClickable(btn) && !btn.classList.contains('farm_icon_' + key + '_disabled'));
   }
 
   function interval(key) {
@@ -89,9 +94,9 @@
   }
 
   function outOfUnits() {
-    const messages = document.querySelectorAll('.popup_box_content, .popup_content, .error_box, .error, #error, #plunder_list .info_box');
+    const messages = document.querySelectorAll('.popup_box_content, .popup_content, .error_box, .error, #error, #error_box, .error-message, #plunder_list .info_box');
     return Array.from(messages).some(el => el.getClientRects().length &&
-      /nicht genügend einheiten vorhanden/i.test(el.textContent));
+      /nicht (?:genügend|genug|ausreichend) (?:einheiten|truppen)|not enough (?:units|troops)/i.test(el.textContent.replace(/\s+/g, ' ')));
   }
 
   function start() {
@@ -103,6 +108,8 @@
     const column = state.maxDist ? distanceColumn() : -1;
     const reloadAt = Date.now() + interval('reload');
     let index = 0;
+    let pending = null;
+    let exhausted = null;
 
     function reload() {
       if (!state.enabled) return;
@@ -110,23 +117,45 @@
       if (!guardAction(() => location.reload())) timer = setTimeout(reload, interval('reload'));
     }
 
-    // Only one pending action, including during stop/restart and long lists.
+    function click(row, key, button) {
+      if (guardAction) {
+        if (!guardAction(() => button.click())) return false;
+      } else button.click();
+      pending = { row, key, rejected: !exhausted && outOfUnits() };
+      timer = setTimeout(next, interval('delay'));
+      return true;
+    }
+
+    // Only retry an explicit troop shortage, never a timeout or a guard refusal.
     function next() {
       if (!state.enabled) return;
-      if (!outOfUnits()) {
+      if (pending?.rejected || outOfUnits()) {
+        // The first popup may still be fading after the alternate click.
+        if (exhausted && Date.now() < reloadAt) {
+          timer = setTimeout(next, interval('delay'));
+          return;
+        }
+        if (state.fallback && pending && !exhausted && pending.key === state.button) {
+          const { row, key } = pending;
+          exhausted = key;
+          const other = key === 'a' ? 'b' : 'a';
+          const button = row.isConnected && availableButton(row, other);
+          if (button && click(row, other, button)) return;
+        }
+      } else {
         while (index < rows.length) {
           const row = rows[index++];
           if (!row.isConnected) continue;
           if (state.maxDist > 0 && !(distanceTo(row, column) <= state.maxDist)) continue;
-          const preferred = row.querySelector('a.farm_icon_' + state.button);
-          const fallback = row.querySelector(state.button === 'a' ? 'a.farm_icon_b' : 'a.farm_icon_a');
-          const button = isClickable(preferred) ? preferred : state.fallback && isClickable(fallback) ? fallback : null;
+          let key = state.button;
+          let button = key !== exhausted && availableButton(row, key);
+          if (!button && state.fallback) {
+            key = key === 'a' ? 'b' : 'a';
+            button = key !== exhausted && availableButton(row, key);
+          }
           if (!button) continue;
-          if (guardAction) {
-            if (!guardAction(() => button.click())) break;
-          } else button.click();
-          timer = setTimeout(next, interval('delay'));
-          return;
+          if (click(row, key, button)) return;
+          break;
         }
       }
       timer = setTimeout(reload, Math.max(0, reloadAt - Date.now()));

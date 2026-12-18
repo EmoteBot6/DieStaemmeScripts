@@ -50,8 +50,42 @@ test('Farm Assistant migrates legacy delay and filters distance using decimal co
   assert.equal(clicks.at(-1)[0], 'village_4');
 });
 
-test('Farm Assistant stops on missing troops and honours protection after restart', async t => {
+for (const [first, other] of [['a', 'b'], ['b', 'a']]) {
+  test('Farm Assistant falls back from ' + first + ' to ' + other + ' on disabled controls', async t => {
+    const { w, d, toggle, clicks, clock, change } = await assistant(t);
+    change(4, 0);
+    const select = d.querySelector('select');
+    select.value = first;
+    select.dispatchEvent(new w.Event('change'));
+    d.querySelector('#village_0 .farm_icon_' + first).setAttribute('disabled', '');
+    d.querySelector('#village_1 .farm_icon_' + first).classList.add('disabled');
+    toggle.click();
+    await clock.tickAsync(76);
+    assert.deepEqual(clicks, [['village_0', 'farm_icon_' + other], ['village_1', 'farm_icon_' + other]]);
+  });
+
+  test('Farm Assistant retries ' + other + ' once on the same row after ' + first + ' lacks troops', async t => {
+    const { w, d, clicks, clock, toggle, change } = await assistant(t);
+    change(4, 0);
+    const select = d.querySelector('select');
+    select.value = first;
+    select.dispatchEvent(new w.Event('change'));
+    toggle.click();
+    await clock.tickAsync(20);
+    d.body.insertAdjacentHTML('beforeend', '<div class="error_box">Nicht genügend Einheiten vorhanden</div>');
+    await clock.tickAsync(56);
+    assert.deepEqual(clicks, [['village_0', 'farm_icon_' + first], ['village_0', 'farm_icon_' + other]]);
+    d.querySelector('.error_box').remove();
+    await clock.tickAsync(75);
+    assert.deepEqual(clicks[2], ['village_1', 'farm_icon_' + other]);
+    assert.equal(w.localStorage.amfarm_button, first);
+  });
+}
+
+test('Farm Assistant stops on missing troops with fallback off and honours protection after restart', async t => {
   const { w, d, clicks, clock, toggle, change } = await assistant(t);
+  d.querySelector('input[type=checkbox]').click();
+  assert.equal(w.localStorage.amfarm_fallback, 'false');
   change(1, 100);
   change(4, 0);
   toggle.click();

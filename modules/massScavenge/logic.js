@@ -34,15 +34,9 @@
     snob: 0,
   };
 
-  function getScavengeMode() {
-    const st = loadSettings();
-    if (st?.scavengeMode === 'sameDuration') return 'sameDuration';
-    if (st?.scavengeMode === 'evenSplit') return 'evenSplit';
-    return 'optimized';
-  }
-
   function getOptionById(cfg, optionId) {
-    if (!cfg || !Array.isArray(cfg.options)) return null;
+    // The game supplies an object keyed by option ID, older pages used arrays.
+    if (!Array.isArray(cfg?.options)) return cfg?.options?.[optionId] ?? null;
     const id = Number(optionId);
     let opt = cfg.options.find(o =>
       o && (o.id === id || o.option_id === id || o.scavenge_option_id === id)
@@ -323,6 +317,8 @@
   // Recalculate limits after edits without reusing troops from earlier batches.
   const plannedUnits = new Map();
   const villagePools = new Map(); // key: village_id -> { unit: remaining }
+  const reservedSlots = new Set();
+  let pendingPlan = null;
 
   function collectEnabledUnitsForVillage(villageId) {
     const cfg = parseMassConfig();
@@ -336,6 +332,11 @@
 
   function getMaxConfigForVillage(villageId) {
     return getVillageConfig(villageId).max || {};
+  }
+
+  const unavailable = '.option-locked, .option-unlocking, .option-active, .option-unavailable';
+  function isFreeCell(cell) {
+    return cell?.classList.contains('option-inactive') && !cell.matches(unavailable);
   }
 
   function findAllInactiveCells() {
@@ -354,15 +355,9 @@
         const optId = parseInt(cell.getAttribute('data-id'), 10);
         if (!Number.isFinite(optId)) return;
 
-        const inactive = cell.classList.contains('option-inactive');
-        const locked = cell.classList.contains('option-locked');
-
-        if (DEBUG) console.log(`  Slot ${optId}: inactive=${inactive}, locked=${locked}, classes="${cell.className}"`);
-
-        if (!inactive) return;
-        if (locked) return;
-
-        cells.push({ row, cell, villageId: String(villageId), optionId: optId });
+        const slot = villageId + ':' + optId;
+        if (!isFreeCell(cell) || reservedSlots.has(slot)) return;
+        cells.push({ rowId: row.id, villageId: String(villageId), optionId: optId, slot });
       });
     });
 
@@ -473,18 +468,25 @@
     }
   }
 
-  function selectCell(cellObj) {
+  // Rows can be replaced when a preceding batch is sent. Resolve by ID at click time.
+  function resolveCell(target) {
+    const row = document.getElementById(target.rowId);
+    if (!row?.closest('#scavenge_mass_screen .mass-scavenge-table') ||
+        (row.dataset.id && row.dataset.id !== target.villageId)) return null;
+    return row.querySelector('td.option[data-id="' + target.optionId + '"]');
+  }
+
+  function selectCell(target) {
     if (isBotGuardActive()) return false;
-    const { cell } = cellObj;
+    const cell = resolveCell(target);
+    if (!isFreeCell(cell)) return false;
     const cb = cell.querySelector('input.status-inactive');
-
-    if (cb) {
-      if (!cb.checked) guardAction(() => cb.click());
-      return cb.checked;
-    }
-
-    guardAction(() => cell.click());
-    return true;
+    if (!cb) return false;
+    guardAction(() => {
+      cb.disabled = false;
+      if (!cb.checked) cb.click();
+    });
+    return cb.checked;
   }
 
   function collectEnabledUnitsForFillAll() {
@@ -511,29 +513,11 @@
     return Array.from(units);
   }
 
-  function planNextSlot() {
-    if (isBotGuardActive()) return -1;
-    const cfg = parseMassConfig();
-    if (!cfg) {
-      console.warn('[DSMassScavenger] keine Config → Abbruch');
-      return -1;
-    }
-
-    const inactiveCells = findAllInactiveCells();
-    if (!inactiveCells.length) {
-      logDebug('[DSMassScavenger] keine option-inactive Zellen gefunden');
-      return -1;
-    }
-
-    const inputs = getTemplateInputs();
-    if (!inputs) {
-      console.warn('[DSMassScavenger] keine Template-Inputs gefunden → Abbruch');
-      return -1;
-    }
-
-    const inputUnits = [...inputs.keys()];
+  // Calculate every village before touching the shared game template. Keep the
+  // original split for subsequent clicks instead of re-splitting the remainder.
+  function buildBatches(cfg, inputUnits, settings) {
     const cellsByVillage = new Map();
-    inactiveCells.forEach(c => {
+    findAllInactiveCells().forEach(c => {
       const key = String(c.villageId);
       const arr = cellsByVillage.get(key) || [];
       arr.push(c);
@@ -541,7 +525,7 @@
     });
 
     const groups = new Map();
-    const mode = getScavengeMode();
+    const mode = settings.scavengeMode;
 
     for (const [villageId, cells] of cellsByVillage.entries()) {
       const village = getVillageById(villageId);
@@ -550,13 +534,13 @@
         continue;
       }
 
-      const enabledUnits = collectEnabledUnitsForVillage(villageId).filter(u => inputUnits.includes(u));
+      const { units, max: maxCfg } = getVillageConfig(villageId, settings);
+      const enabledUnits = inputUnits.filter(unit => !units || units.includes(unit));
       if (!enabledUnits.length) {
         logDebug('[DSMassScavenger] Dorf', villageId, 'hat keine aktivierten Units → übersprungen.');
         continue;
       }
 
-      const maxCfg = getMaxConfigForVillage(villageId);
       const pool = getVillagePool(village, enabledUnits, maxCfg);
       const optionIds = Array.from(new Set(cells.map(c => c.optionId))).sort((a, b) => a - b);
       const perOptionUnit = distributeSquads(pool, enabledUnits, optionIds, cfg, mode);
@@ -568,45 +552,59 @@
         perOptionUnit,
       });
 
+      // One slot per village per click. Other villages using the same troop
+      // amounts can join the same click, even at a different option number.
+      const occurrences = new Map();
       cells.forEach(cellObj => {
         const perUnit = perOptionUnit[cellObj.optionId];
         if (!perUnit) return;
         const perUnitAll = normalizePerUnit(perUnit, enabledUnits, inputUnits);
         const key = buildTemplateKey(perUnitAll, inputUnits);
 
-        const group = groups.get(key) || { perUnitAll, cells: [] };
-        group.cells.push({ ...cellObj, perUnitAll });
-        groups.set(key, group);
+        const index = occurrences.get(key) || 0;
+        occurrences.set(key, index + 1);
+        const batches = groups.get(key) || [];
+        batches[index] ||= { perUnitAll, cells: [] };
+        batches[index].cells.push(cellObj);
+        groups.set(key, batches);
       });
     }
+    return Array.from(groups.values()).flat().sort((a, b) => b.cells.length - a.cells.length);
+  }
 
-    if (!groups.size) {
-      logDebug('[DSMassScavenger] kein geeigneter Slot mit aktivierten Units gefunden.');
+  function planNextSlot() {
+    if (isBotGuardActive()) return -1;
+    const cfg = parseMassConfig();
+    const inputs = getTemplateInputs();
+    if (!cfg || !inputs) {
+      console.warn('[DSMassScavenger] Config oder Template-Inputs fehlen.');
       return -1;
     }
 
-    const groupList = Array.from(groups.values()).sort((a, b) => b.cells.length - a.cells.length);
-    const chosen = groupList[0];
+    const inputUnits = [...inputs.keys()];
+    const settings = loadSettings();
+    const key = JSON.stringify([inputUnits, settings.scavengeMode, settings.enabledUnits,
+      settings.appliedTemplate, settings.perVillage]);
+    if (!pendingPlan?.batches.length || pendingPlan.key !== key) {
+      pendingPlan = { key, batches: buildBatches(cfg, inputUnits, settings) };
+    }
 
-    // Avoid sending multiple slots from the same village in one batch.
-    // The input values apply per selected slot, so multiple slots would multiply.
-    const seenVillages = new Set();
-    const filteredCells = [];
-    chosen.cells.forEach(cellObj => {
-      const vId = String(cellObj.villageId);
-      if (seenVillages.has(vId)) return;
-      seenVillages.add(vId);
-      filteredCells.push(cellObj);
-    });
-    chosen.cells = filteredCells;
-
-    clearAllSelections();
-    applyTemplateInputs(chosen.perUnitAll, inputs);
-
-    const selected = chosen.cells.filter(selectCell);
-
-    if (!selected.length) {
-      console.warn('[DSMassScavenger] keine Zelle selektiert → Abbruch.');
+    const { batches } = pendingPlan;
+    let chosen, targets;
+    while (batches.length) {
+      chosen = batches[0];
+      clearAllSelections();
+      applyTemplateInputs(chosen.perUnitAll, inputs);
+      // The preceding template can mark a smaller village unavailable.
+      // Check the live slots only after applying their own amounts.
+      targets = chosen.cells.filter(target => isFreeCell(resolveCell(target)));
+      if (targets.length) break;
+      batches.shift();
+    }
+    if (!batches.length) return -1;
+    if (!targets.every(selectCell)) {
+      console.warn('[DSMassScavenger] Freie Slots konnten nicht ausgewählt werden.', targets);
+      clearAllSelections();
       return -1;
     }
 
@@ -619,24 +617,34 @@
         (!chosen.perUnitAll[unit] || !field.disabled);
     });
     const checked = document.querySelectorAll('#scavenge_mass_screen .mass-scavenge-table td.option input.status-inactive:checked');
-    const cells = new Set(selected.map(item => item.cell));
-    const selectionMatches = checked.length === cells.size &&
-      Array.from(checked).every(cb => !cb.disabled && cells.has(cb.closest('td.option')));
-    const send = document.querySelector('#scavenge_mass_screen .buttons-container .btn-send');
-    if (!fieldsMatch || !selectionMatches || !send || send.matches('[disabled], [aria-disabled="true"], .disabled')) {
-      console.warn('[DSMassScavenger] Eingaben, Auswahl oder Senden-Button nicht bereit. Kein Versand.');
+    const cells = new Set(targets.map(resolveCell));
+    const selectionMatches = checked.length === targets.length && Array.from(checked).every(cb => {
+      const cell = cb.closest('td.option');
+      // Selecting a slot can replace its inactive class with a selection state.
+      return cells.has(cell) && !cell.matches(unavailable);
+    });
+    const send = document.querySelector('#scavenge_mass_screen .buttons-container .btn-send:not(.btn-send-premium)');
+    if (!fieldsMatch || !selectionMatches || !send || send.matches('[aria-disabled="true"], .disabled') || isBotGuardActive()) {
+      console.warn('[DSMassScavenger] Versand abgebrochen.', {
+        fieldsMatch, selectionMatches, send, slots: targets.map(t => t.slot),
+      });
       clearAllSelections();
       return -1;
     }
 
-    selected.forEach(cellObj => {
+    // The mass screen can leave the ordinary send link disabled even with a
+    // valid selection. Never enable the separate premium control.
+    send.removeAttribute('disabled');
+    batches.shift();
+    targets.forEach(cellObj => {
+      reservedSlots.add(cellObj.slot);
       const vId = String(cellObj.villageId);
       const pool = villagePools.get(vId);
       if (!pool) return;
 
       const planned = plannedUnits.get(vId) || {};
       plannedUnits.set(vId, planned);
-      const perUnit = cellObj.perUnitAll || chosen.perUnitAll;
+      const perUnit = chosen.perUnitAll;
       inputUnits.forEach(unit => {
         const used = perUnit[unit] || 0;
         if (used <= 0) return;
@@ -651,6 +659,7 @@
 
   NS.logic = {
     getTemplateInputs,
+    get remainingBatches() { return pendingPlan?.batches.length ?? 0; },
     villagePools,
     collectEnabledUnitsForVillage,
     getMaxConfigForVillage,
