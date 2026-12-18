@@ -314,24 +314,5 @@
     row.parentNode.insertBefore(outerTr, row.nextSibling);
   }
 
-  /* ------------------------------------------------------------------ */
-  /* BASE UI INIT                                                        */
-  /* ------------------------------------------------------------------ */
-  function ensureMassUi() {
-    const $ = window.jQuery;
-    if (!$) return;
-
-    const $grid = $('#scavenge_mass_screen .candidate-squad-widget')
-      .not('.ds-mass-config')
-      .first();
-    if (!$grid.length || $grid.data('ds-mass-ui-ready')) return;
-
-    $grid.data('ds-mass-ui-ready', true);
-  }
-
-  NS.ui = {
-    buildVillageUnitUI,
-    buildGlobalDefaultsUI,
-    ensureMassUi
-  };
+  NS.ui = { buildVillageUnitUI, buildGlobalDefaultsUI };
 })();

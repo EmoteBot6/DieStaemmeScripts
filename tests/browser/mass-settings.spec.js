@@ -1,5 +1,52 @@
 const { test, expect } = require('./game');
 
+test('apply works with restored markup even when clicks never reach document', async ({ page, openGame }) => {
+  await openGame('screen=place&mode=scavenge_mass', ['calcMassScavenge', 'autoScavenge']);
+  const apply = page.locator('.ds-mass-apply-all');
+  await expect(apply).toBeVisible();
+  await page.evaluate(() => {
+    const root = document.querySelector('#scavenge_mass_screen');
+    const restored = root.cloneNode(true);
+    restored.dataset.dsMassEventsBound = '1';
+    root.replaceWith(restored);
+    restored.addEventListener('click', event => event.stopPropagation());
+  });
+  await page.locator('.globalUnitMax[data-unit=spear]').fill('37');
+  await apply.click();
+  await expect(page.locator('.ds-mass-apply-status')).toContainText('Angewendet');
+  await expect(page.locator('.villageUnitMax[data-unit=spear]').first()).toHaveValue('37');
+  await page.reload();
+  await expect(page.locator('.villageUnitMax[data-unit=spear]').last()).toHaveValue('37');
+});
+
+test('apply replaces off-page overrides and keeps later draft changes separate', async ({ page, openGame }) => {
+  await openGame('screen=place&mode=scavenge_mass', ['calcMassScavenge', 'autoScavenge']);
+  const apply = page.locator('.ds-mass-apply-all');
+  await expect(apply).toBeVisible();
+  await page.evaluate(() => {
+    const settings = window.DSTools.massScavenge.settings;
+    const st = settings.loadSettings();
+    st.perVillage[99] = { units: [], max: {} };
+    settings.saveSettings(st);
+  });
+  const limit = page.locator('.globalUnitMax[data-unit=spear]');
+  await limit.fill('25');
+  await page.locator('.globalUnitToggle[data-unit=light]').uncheck();
+  await apply.click();
+  await limit.fill('14');
+  await page.locator('.villageUnitMax[data-unit=spear]').first().fill('17');
+  await page.reload();
+  await expect(limit).toHaveValue('14');
+  await expect(page.locator('.villageUnitMax[data-unit=spear]').first()).toHaveValue('17');
+  await expect(page.locator('.villageUnitMax[data-unit=spear]').last()).toHaveValue('25');
+  for (const id of [99, 100]) {
+    expect(await page.evaluate(id => window.DSTools.massScavenge.settings.getVillageConfig(id), id))
+      .toEqual({ units: ['spear'], max: { spear: 25 } });
+  }
+  await apply.click();
+  await expect(page.locator('.villageUnitMax[data-unit=spear]').first()).toHaveValue('14');
+});
+
 test('mass defaults apply to all villages, individual edits persist and clearing resets inputs', async ({ page, openGame }) => {
   await openGame('screen=place&mode=scavenge_mass', ['calcMassScavenge', 'autoScavenge']);
   const mode = page.locator('#ds-mass-mode-select');

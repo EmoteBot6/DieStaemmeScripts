@@ -25,14 +25,7 @@
         const root = document.querySelector('#scavenge_mass_screen');
         if (!root) return false;
 
-        // 1) Haupt-Widget da
-        if (!root.querySelector('.candidate-squad-widget')) return false;
-
-        // 2) Slots existieren
-        if (!root.querySelector('td.option')) return false;
-
-        // 3) Unit-Inputs existieren
-        if (!root.querySelector('input.unitsInput')) return false;
+        if (!root.querySelector('td.option') || !NS.logic.getTemplateInputs()) return false;
 
         // 4) Send-Button existiert
         if (!root.querySelector('.btn-send')) return false;
@@ -47,24 +40,20 @@
   function boot() {
     if (!isCorrectPage()) return;
 
+    let attempts = 0;
     const iv = setInterval(() => {
       if (isBotGuardActive()) return;
-      const widget = document.querySelector(
-        '#scavenge_mass_screen .candidate-squad-widget'
-      );
-      if (!widget) return;
-
-      // Prereqs
-      if (!NS.ui?.ensureMassUi || !NS.massConfig?.parseMassConfig || !NS.uiEvents?.bindOnce) return;
-
-      clearInterval(iv);
-
-      // 1) UI Basis
-      NS.ui.ensureMassUi();
-
-      // 2) MassConfig
+      if (++attempts > 600) {
+        clearInterval(iv);
+        console.warn('[MassScav] Keine Dorfzeilen oder Eingabefelder nach 30 Sekunden.');
+        return;
+      }
+      if (!NS.ui?.buildGlobalDefaultsUI || !NS.uiEvents?.bindOnce) return;
+      if (!document.querySelector('#scavenge_mass_screen .mass-scavenge-table tr[id^="scavenge_village_"]') ||
+          !document.querySelector('#scavenge_mass_screen .buttons-container')) return;
       const cfg = NS.massConfig.parseMassConfig();
-      if (!cfg || !cfg.unitDefs || !cfg.villages?.length) return;
+      if (!cfg?.villages?.length || !cfg.unitDefs) return;
+      clearInterval(iv);
 
       // 2.1) Globales Defaults-UI (Apply-to-all)
       NS.ui.buildGlobalDefaultsUI?.(cfg.unitDefs);

@@ -8,7 +8,6 @@
 
   const ROOT = (window.DSTools ||= {});
   const NS = (ROOT.massScavenge ||= {});
-  const $ = window.jQuery;
 
   const { parseMassConfig, getVillageById } = NS.massConfig;
   const { getVillageConfig, loadSettings } = NS.settings;
@@ -321,6 +320,8 @@
     return {};
   }
 
+  // Recalculate limits after edits without reusing troops from earlier batches.
+  const plannedUnits = new Map();
   const villagePools = new Map(); // key: village_id -> { unit: remaining }
 
   function collectEnabledUnitsForVillage(villageId) {
@@ -329,17 +330,7 @@
 
     const allUnits = Object.keys(cfg.unitDefs);
     const vCfg = getVillageConfig(villageId);
-    let result = vCfg.units;
-
-    // Semantik:
-    //   null/undefined => default (global/all)
-    //   []             => ausdrücklich keine
-    if (!Array.isArray(result)) {
-      const st = loadSettings();
-      if (Array.isArray(st.enabledUnits) && st.enabledUnits.length) result = st.enabledUnits.slice();
-      else result = allUnits;
-    }
-
+    const result = vCfg.units ?? allUnits;
     return result.filter(u => allUnits.includes(u));
   }
 
@@ -406,7 +397,7 @@
       if (!unitsObj || typeof unitsObj !== 'object') return;
 
       enabledUnits.forEach(unit => {
-        const n = unitsObj[unit];
+        const n = Number(unitsObj[unit]);
         if (Number.isFinite(n) && n > 0) out[unit] += n;
       });
     });
@@ -416,39 +407,36 @@
 
   function getVillagePool(village, enabledUnits, maxCfg) {
     const key = String(village.village_id);
-    let pool = villagePools.get(key);
-
-    if (!pool) {
-      const active = collectActiveScavengeUnits(village, enabledUnits);
-      pool = {};
-      enabledUnits.forEach(unit => {
-        const home = (village.unit_counts_home && village.unit_counts_home[unit]) || 0;
-        const maxVal = maxCfg && typeof maxCfg[unit] === 'number' && maxCfg[unit] > 0 ? maxCfg[unit] : null;
-        const used = active[unit] || 0;
-        const remainingCap = (maxVal != null) ? Math.max(0, maxVal - used) : null;
-        const cap = remainingCap != null ? Math.min(home, remainingCap) : home;
-        pool[unit] = Math.max(0, Math.floor(cap) || 0);
-      });
-      villagePools.set(key, pool);
+    const planned = plannedUnits.get(key) || {};
+    const active = collectActiveScavengeUnits(village, enabledUnits);
+    const pool = {};
+    for (const unit of enabledUnits) {
+      const home = village.unit_counts_home?.[unit] || 0;
+      const limit = maxCfg[unit] > 0 ? maxCfg[unit] - active[unit] : Infinity;
+      pool[unit] = Math.max(0, Math.floor(Math.min(home, limit)) - (planned[unit] || 0));
     }
-
+    villagePools.set(key, pool);
     return pool;
   }
 
   function getTemplateInputs() {
-    if (!$) return null;
-    const inputs = $('#scavenge_mass_screen .candidate-squad-widget').not('.ds-mass-config')
-      .find('input.unitsInput[name]');
-    return inputs && inputs.length ? inputs : null;
-  }
+    const root = document.querySelector('#scavenge_mass_screen');
+    if (!root) return null;
+    const defs = parseMassConfig()?.unitDefs;
+    if (!defs) return null;
 
-  function getInputUnits(inputs) {
-    const units = [];
-    inputs.each(function () {
-      const unit = $(this).attr('name');
-      if (unit) units.push(unit);
-    });
-    return units;
+    // Only use game fields. Some layouts put the inputs outside the widget.
+    const fields = Array.from(root.querySelectorAll('input.unitsInput, .candidate-squad-widget input[name]'))
+      .filter(el => !el.closest('.ds-mass-config') && ['text', 'number', 'tel'].includes(el.type));
+    const native = fields.filter(el => el.closest('.candidate-squad-widget'));
+    const inputs = new Map();
+    for (const el of native.length ? native : fields) {
+      const unit = [el.name, el.dataset.unit].find(key => key && Object.hasOwn(defs, key));
+      if (!unit) continue;
+      if (inputs.has(unit)) return null;
+      inputs.set(unit, el);
+    }
+    return inputs.size ? inputs : null;
   }
 
   function normalizePerUnit(perUnit, enabledUnits, inputUnits) {
@@ -465,32 +453,24 @@
   }
 
   function applyTemplateInputs(perUnit, inputs) {
-    if (!inputs) return;
-    inputs.each(function () {
-      const $inp = $(this);
-      const unit = $inp.attr('name');
-      if (!unit) return;
-
+    for (const [unit, el] of inputs) {
       const val = perUnit[unit] || 0;
-      $inp.val(val > 0 ? String(val) : '');
-      $inp.trigger('input').trigger('keyup').trigger('change');
-    });
+      el.value = val > 0 ? String(val) : '';
+      for (const type of ['input', 'keyup', 'change']) {
+        el.dispatchEvent(new Event(type, { bubbles: true }));
+      }
+    }
   }
 
   function clearAllSelections() {
     if (isBotGuardActive()) return;
-    if (!$) return;
-    const $tbl = $('#scavenge_mass_screen .mass-scavenge-table');
-
-    $tbl.find('input.status-inactive:checked').each(function () {
-      guardAction(() => this.click());
-    });
-    $tbl.find('input.select-all-col:checked').each(function () {
-      guardAction(() => this.click());
-    });
-    $tbl.find('input.select-all-row:checked').each(function () {
-      guardAction(() => this.click());
-    });
+    const table = document.querySelector('#scavenge_mass_screen .mass-scavenge-table');
+    if (!table) return;
+    for (const cls of ['status-inactive', 'select-all-col', 'select-all-row']) {
+      table.querySelectorAll('input.' + cls + ':checked').forEach(input => {
+        guardAction(() => input.click());
+      });
+    }
   }
 
   function selectCell(cellObj) {
@@ -551,12 +531,7 @@
       return -1;
     }
 
-    const inputUnits = getInputUnits(inputs);
-    if (!inputUnits.length) {
-      console.warn('[DSMassScavenger] keine Unit-Inputs gefunden → Abbruch');
-      return -1;
-    }
-
+    const inputUnits = [...inputs.keys()];
     const cellsByVillage = new Map();
     inactiveCells.forEach(c => {
       const key = String(c.villageId);
@@ -625,8 +600,8 @@
     });
     chosen.cells = filteredCells;
 
-    applyTemplateInputs(chosen.perUnitAll, inputs);
     clearAllSelections();
+    applyTemplateInputs(chosen.perUnitAll, inputs);
 
     const selected = chosen.cells.filter(selectCell);
 
@@ -635,29 +610,47 @@
       return -1;
     }
 
+    // The game can normalize fields or change selections in its event handlers.
+    // Only reserve troops if the actual form still matches this batch.
+    const current = getTemplateInputs();
+    const fieldsMatch = current?.size === inputs.size && inputUnits.every(unit => {
+      const field = current.get(unit);
+      return field && Number(field.value) === chosen.perUnitAll[unit] &&
+        (!chosen.perUnitAll[unit] || !field.disabled);
+    });
+    const checked = document.querySelectorAll('#scavenge_mass_screen .mass-scavenge-table td.option input.status-inactive:checked');
+    const cells = new Set(selected.map(item => item.cell));
+    const selectionMatches = checked.length === cells.size &&
+      Array.from(checked).every(cb => !cb.disabled && cells.has(cb.closest('td.option')));
+    const send = document.querySelector('#scavenge_mass_screen .buttons-container .btn-send');
+    if (!fieldsMatch || !selectionMatches || !send || send.matches('[disabled], [aria-disabled="true"], .disabled')) {
+      console.warn('[DSMassScavenger] Eingaben, Auswahl oder Senden-Button nicht bereit. Kein Versand.');
+      clearAllSelections();
+      return -1;
+    }
+
     selected.forEach(cellObj => {
       const vId = String(cellObj.villageId);
       const pool = villagePools.get(vId);
       if (!pool) return;
 
+      const planned = plannedUnits.get(vId) || {};
+      plannedUnits.set(vId, planned);
       const perUnit = cellObj.perUnitAll || chosen.perUnitAll;
       inputUnits.forEach(unit => {
         const used = perUnit[unit] || 0;
         if (used <= 0) return;
         if (!(unit in pool)) return;
+        planned[unit] = (planned[unit] || 0) + used;
         pool[unit] = Math.max(0, (pool[unit] || 0) - used);
       });
     });
-
-    if ($) {
-      const $btn = $('#scavenge_mass_screen .buttons-container .btn-send');
-      if ($btn.length) $btn.removeAttr('disabled');
-    }
 
     return 0;
   }
 
   NS.logic = {
+    getTemplateInputs,
     villagePools,
     collectEnabledUnitsForVillage,
     getMaxConfigForVillage,
