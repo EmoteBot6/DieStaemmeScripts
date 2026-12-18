@@ -94,6 +94,57 @@ function calculator(t, html = '') {
   return { ...ctx, ...ctx.w.DSTools.massScavenge };
 }
 
+test('mass settings and planning work without page jQuery in the userscript realm', async t => {
+  const { w, d } = await boot(t, mass, {
+    execute: true, html: massScreen([village]),
+    store: { dsToolsModulePrefsV2: only('calcMassScavenge') },
+    setup({ w }) { delete w.jQuery; delete w.$; },
+  });
+  assert.equal(d.querySelectorAll('.ds-mass-config').length, 2);
+  d.querySelector('.globalUnitMax[data-unit=spear]').value = '21';
+  d.querySelector('.ds-mass-apply-all').click();
+  assert.equal(d.querySelector('.villageUnitMax[data-unit=spear]').value, '21');
+  assert.equal(w.DSMassScavenger.isReady(), true);
+  assert.equal(w.DSMassScavenger.planNextSlot(), 0);
+  assert.equal(d.querySelector('.unitsInput').value, '21');
+});
+
+test('mass autosave preserves all units on limit edits and saves only visible village changes', async t => {
+  const { w, d } = await boot(t, mass, { execute: true, html: massScreen([village]), store: { dsToolsModulePrefsV2: only('calcMassScavenge') } });
+  const { settings, logic } = w.DSTools.massScavenge;
+  const limit = d.querySelector('.villageUnitMax[data-unit=spear]');
+  limit.value = '21';
+  limit.dispatchEvent(new w.Event('input', { bubbles: true }));
+  assert.deepEqual([...logic.collectEnabledUnitsForVillage(13366)], ['spear', 'light']);
+  assert.equal(settings.getVillageConfig(13366).max.spear, 21);
+  d.querySelector('.villageUnitToggle[data-unit=light]').click();
+  d.querySelector('.globalUnitToggle[data-unit=spear]').click();
+  assert.deepEqual([...settings.getVillageConfig(13366).units], ['spear']);
+  assert.deepEqual([...settings.loadSettings().globalTemplate.units], ['light']);
+  const st = settings.loadSettings();
+  st.perVillage[99] = { units: [], max: { light: 5 } };
+  settings.saveSettings(st);
+  d.querySelector('.ds-mass-save').click();
+  assert.equal(settings.getVillageConfig(99).max.light, 5);
+  d.querySelector('.ds-mass-clear').click();
+  assert.deepEqual(Object.keys(settings.loadSettings().perVillage), []);
+});
+
+test('mass readiness follows native inputs across layout changes and ignores settings fields', async t => {
+  const { w, d } = await boot(t, mass, { execute: true, html: massScreen([village]), store: { dsToolsModulePrefsV2: only('calcMassScavenge') } });
+  const api = w.DSMassScavenger;
+  const grid = d.querySelector('.candidate-squad-widget:not(.ds-mass-config)');
+  grid.remove();
+  assert.equal(api.isReady(), false);
+  const input = grid.querySelector('input');
+  input.dataset.unit = input.name;
+  input.removeAttribute('name');
+  d.querySelector('#scavenge_mass_screen').append(input);
+  assert.equal(api.isReady(), true);
+  assert.equal(api.planNextSlot(), 0);
+  assert.equal(input.value, '30');
+});
+
 test('invalid saved settings recover and explicit empty lists survive legacy migration', t => {
   const { w, settings } = calculator(t);
   w.localStorage.DSMassScavengerSettings = '{';
@@ -121,6 +172,54 @@ test('config parser retries after incomplete markup and handles quotes and paren
   assert.equal(massConfig.getVillageById(13366).name, name);
   assert.equal(massConfig.getVillageById('unknown'), null);
 });
+
+test('a blocked or modified form never consumes the village allowance', t => {
+  const { d, logic, settings } = calculator(t, massScreen([village]));
+  settings.saveSettings({ appliedTemplate: { units: ['spear'], max: { spear: 20 } } });
+  const input = d.querySelector('.unitsInput');
+  const send = d.querySelector('.btn-send');
+  send.outerHTML = '<a class="btn-send" disabled>Senden</a>';
+  assert.equal(logic.planNextSlot(), -1);
+  assert.ok(d.querySelector('.btn-send[disabled]'));
+  d.querySelector('.btn-send').removeAttribute('disabled');
+  input.addEventListener('change', () => { input.value = '30'; }, { once: true });
+  assert.equal(logic.planNextSlot(), -1);
+  assert.equal(d.querySelector('.status-inactive:checked'), null);
+  assert.equal(logic.planNextSlot(), 0);
+  assert.equal(input.value, '20');
+});
+
+for (const mode of ['evenSplit', 'optimized', 'sameDuration']) {
+  test(mode + ' enforces active squad limits across batches and per-village overrides', t => {
+    const data = [1, 2, 3].map(village_id => ({
+      village_id, unit_counts_home: { spear: 364, light: 17 },
+      options: { 1: { scavenging_squad: { unit_counts: { spear: 194, light: '3' } } } },
+    }));
+    const { d, logic, settings } = calculator(t, massScreen(data, 3));
+    d.querySelectorAll('td[data-id="1"]').forEach(cell => cell.classList.remove('option-inactive'));
+    settings.saveSettings({
+      scavengeMode: mode,
+      appliedTemplate: { units: null, max: { spear: 250, light: 13 } },
+      perVillage: {
+        2: { units: ['spear'], max: { spear: 224 } },
+        3: { units: null, max: { spear: 190, light: 3 } },
+      },
+    });
+    const totals = { 1: [0, 0], 2: [0, 0], 3: [0, 0] };
+    let batches = 0;
+    while (logic.planNextSlot() === 0) {
+      assert.ok(++batches <= 4);
+      const amounts = Array.from(d.querySelectorAll('.unitsInput'), el => Number(el.value));
+      for (const cb of d.querySelectorAll('.status-inactive:checked')) {
+        const id = cb.closest('tr').id.split('_').at(-1);
+        amounts.forEach((amount, i) => totals[id][i] += amount);
+        cb.closest('td').classList.remove('option-inactive');
+        cb.checked = false;
+      }
+    }
+    assert.deepEqual(totals, { 1: [56, 10], 2: [30, 0], 3: [0, 0] });
+  });
+}
 
 // Fixed examples complement the invariants below. Routing every mode to
 // the same algorithm would otherwise still conserve troops.

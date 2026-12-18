@@ -91,6 +91,17 @@ function massRunner(t, enabled, { ready = true, slots = 2, returns = [] } = {}) 
   return { ...ctx, sends, plans, runner: w.DSTools.massScavenge.autoRunner };
 }
 
+test('mass reload logs show countdown and local clock time for return and fallback', async t => {
+  for (const [returns, countdown, delay] of [[[3721], '01:02:03', 3722500], [[], '00:10:00', 600000]]) {
+    const { w, clock } = massRunner(t, true, { returns });
+    const logs = [];
+    w.console.log = (...args) => logs.push(args.join(' '));
+    await clock.tickAsync(900);
+    const time = new Date(clock.now + delay).toTimeString().slice(0, 8);
+    assert.ok(logs.some(line => line.includes(`Reload geplant in ~${countdown} um ${time} Uhr`)));
+  }
+});
+
 test('saved mass auto runs a single batch, waits after exhaustion and resets status on stop', async t => {
   const { w, d, plans, sends, runner, clock } = massRunner(t, true);
   await clock.tickAsync(5);

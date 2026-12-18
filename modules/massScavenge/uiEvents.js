@@ -3,7 +3,7 @@
 
   const ROOT = (window.DSTools ||= {});
   const NS = (ROOT.massScavenge ||= {});
-  const $ = window.jQuery;
+
   const DSGuards = window.DSGuards || null;
   const guardAction = DSGuards?.guardAction ? DSGuards.guardAction.bind(DSGuards) : (fn) => fn();
   const DS_BotGuard = window.DS_BotGuard || null;
@@ -14,10 +14,32 @@
     return true;
   };
 
+  const boundRoots = new WeakSet();
+
+  // A page refresh can replace the whole screen after boot. Bind the new
+  // root before the first event reaches it, including keyboard edits.
+  function bindRestoredScreen(event) {
+    const root = event.target.closest?.('#scavenge_mass_screen');
+    if (root && !boundRoots.has(root)) bindOnce();
+  }
+  document.addEventListener('click', bindRestoredScreen, true);
+  document.addEventListener('input', bindRestoredScreen, true);
+
   function bindOnce() {
     const root = document.querySelector('#scavenge_mass_screen');
-    if (!root || root.dataset.dsMassEventsBound === '1') return;
-    root.dataset.dsMassEventsBound = '1';
+    if (!root || boundRoots.has(root)) return;
+    boundRoots.add(root);
+    root.addEventListener('input', event => {
+      if (event.target.closest('.ds-mass-config')) root.querySelector('.ds-mass-apply-status')?.remove();
+    });
+
+    // Cloned DOM can retain data attributes without retaining event listeners.
+    function onButton(selector, handler) {
+      root.addEventListener('click', event => {
+        const button = event.target.closest?.(selector);
+        if (button && root.contains(button)) handler(event, button);
+      }, true);
+    }
 
     // Änderungen an Dorf-Checkboxen direkt speichern
     root.addEventListener('change', ev => {
@@ -31,21 +53,9 @@
 
       const st = NS.settings.loadSettings();
       st.perVillage ||= {};
-      let raw = st.perVillage[vId];
-
-      if (!raw) raw = { units: [], max: {} };
-      else if (Array.isArray(raw)) raw = { units: raw.slice(), max: {} };
-      else {
-        if (!Array.isArray(raw.units)) raw.units = [];
-        if (!raw.max || typeof raw.max !== 'object') raw.max = {};
-      }
-
-      if (target.checked) {
-        if (!raw.units.includes(unit)) raw.units.push(unit);
-      } else {
-        raw.units = raw.units.filter(u => u !== unit);
-      }
-
+      const raw = NS.settings.getVillageConfig(vId);
+      const toggles = target.closest('.ds-mass-village-units').querySelectorAll('input.villageUnitToggle:checked');
+      raw.units = Array.from(toggles, cb => cb.dataset.unit);
       st.perVillage[vId] = raw;
       NS.settings.saveSettings(st);
     });
@@ -75,18 +85,9 @@
       const st = NS.settings.loadSettings();
       st.globalTemplate ||= { units: null, max: {} };
 
-      let units = Array.isArray(st.globalTemplate.units) ? st.globalTemplate.units.slice() : [];
-      if (target.checked) {
-        if (!units.includes(unit)) units.push(unit);
-      } else {
-        units = units.filter(u => u !== unit);
-      }
-
-      // Speichern wie ausgewählt:
-      //   null => default/all (wenn wirklich alle angehakt)
-      //   []   => ausdrücklich keine
-      const total = document.querySelectorAll('#ds-mass-global-units-row input.globalUnitToggle').length;
-      st.globalTemplate.units = (total && units.length === total) ? null : units;
+      const toggles = target.closest('tr').querySelectorAll('input.globalUnitToggle');
+      const units = Array.from(toggles).filter(cb => cb.checked).map(cb => cb.dataset.unit);
+      st.globalTemplate.units = units.length === toggles.length ? null : units;
       NS.settings.saveSettings(st);
     });
 
@@ -102,14 +103,7 @@
 
       const st = NS.settings.loadSettings();
       st.perVillage ||= {};
-      let raw = st.perVillage[vId];
-
-      if (!raw) raw = { units: [], max: {} };
-      else if (Array.isArray(raw)) raw = { units: raw.slice(), max: {} };
-      else {
-        if (!Array.isArray(raw.units)) raw.units = [];
-        if (!raw.max || typeof raw.max !== 'object') raw.max = {};
-      }
+      const raw = NS.settings.getVillageConfig(vId);
 
       const val = parseInt(target.value, 10);
       if (Number.isFinite(val) && val > 0) raw.max[unit] = val;
@@ -139,159 +133,141 @@
       NS.settings.saveSettings(st);
     });
 
-    // jQuery Events (Grid)
-    if ($) {
-      const $grid = $('#scavenge_mass_screen .candidate-squad-widget').not('.ds-mass-config').first();
-      if ($grid.length) {
-        const $inputRow = $grid.find('> tbody > tr').eq(1);
+    const gridSelector = '.candidate-squad-widget:not(.ds-mass-config)';
+    onButton(gridSelector + ' a.fill-all', (event, button) => {
+      if (shouldAbortForBotGuard(event)) return;
+      event.preventDefault();
+      const grid = button.closest(gridSelector);
+      const enabled = NS.logic.collectEnabledUnitsForFillAll();
+      grid.querySelectorAll('a.units-entry-all[data-unit]').forEach(link => {
+        if (enabled.includes(link.dataset.unit)) guardAction(() => link.click());
+      });
+    });
 
-        // Fill-All
-        $grid.on('click', 'a.fill-all', function (e) {
-          if (shouldAbortForBotGuard(e)) return;
-          e.preventDefault();
-          const enabledUnits = NS.logic.collectEnabledUnitsForFillAll();
-          enabledUnits.forEach(unit => {
-            const $allLink = $inputRow.find(`a.units-entry-all[data-unit="${unit}"]`).first();
-            if ($allLink.length) guardAction(() => $allLink.trigger('click'));
+    onButton(gridSelector + ' button.SendMassScav', event => {
+      if (shouldAbortForBotGuard(event)) return;
+      event.preventDefault();
+      NS.autoRunner.toggle();
+    });
 
-          });
-        });
+    // Defaults speichern (Units + Max pro Dorf)
+    onButton('.ds-mass-save', function (e) {
+      if (shouldAbortForBotGuard(e)) return;
+      e.preventDefault();
 
-        // Auto Start/Stop
-        $grid.on('click', 'button.SendMassScav', function (e) {
-          if (shouldAbortForBotGuard(e)) return;
-          e.preventDefault();
-          NS.autoRunner.toggle();
-        });
+      const st = NS.settings.loadSettings();
+      const perVillage = {};
+
+      document.querySelectorAll('.ds-mass-village-units input.villageUnitToggle').forEach(cb => {
+        const vId = cb.dataset.village;
+        const unit = cb.dataset.unit;
+        if (!vId || !unit) return;
+
+        const cell = cb.closest('td');
+        const maxInput = cell ? cell.querySelector('.villageUnitMax') : null;
+
+        if (!perVillage[vId]) perVillage[vId] = { units: [], max: {} };
+
+        if (cb.checked && !perVillage[vId].units.includes(unit)) perVillage[vId].units.push(unit);
+
+        if (maxInput) {
+          const val = parseInt(maxInput.value, 10);
+          if (Number.isFinite(val) && val > 0) perVillage[vId].max[unit] = val;
+        }
+      });
+
+      Object.assign(st.perVillage, perVillage);
+      st.enabledUnits = null; // ab jetzt pro Dorf
+      if (!NS.settings.saveSettings(st)) return;
+
+      try {
+        if (window.UI && typeof window.UI.SuccessMessage === 'function') {
+          window.UI.SuccessMessage('Einstellungen gespeichert.');
+        }
+      } catch { /* ignore */ }
+
+      console.log('[DSMassScavenger] Defaults pro Dorf gespeichert:', st);
+    });
+
+    // Defaults löschen
+    onButton('.ds-mass-clear', function (e) {
+      if (shouldAbortForBotGuard(e)) return;
+      e.preventDefault();
+      localStorage.removeItem(NS.constants.LS_KEY_SETTINGS);
+      root.querySelector('.ds-mass-apply-status')?.remove();
+
+      // Per-Dorf UI reset
+      document.querySelectorAll('.ds-mass-village-units input.villageUnitToggle').forEach(cb => { cb.checked = true; });
+      document.querySelectorAll('.ds-mass-village-units input.villageUnitMax').forEach(inp => { inp.value = ''; });
+
+      // Global UI reset
+      document.querySelectorAll('#ds-mass-global-units-row input.globalUnitToggle').forEach(cb => { cb.checked = true; });
+      document.querySelectorAll('#ds-mass-global-units-row input.globalUnitMax').forEach(inp => { inp.value = ''; });
+      const modeSel = document.getElementById('ds-mass-mode-select');
+      if (modeSel) modeSel.value = NS.settings.DEFAULT_SETTINGS.scavengeMode;
+
+      console.log('[DSMassScavenger] Defaults gelöscht, alle Units aktiviert & Max-Werte zurückgesetzt.');
+    });
+
+    // Apply-to-all
+    onButton('.ds-mass-apply-all', function (e, button) {
+      if (shouldAbortForBotGuard(e)) return;
+      e.preventDefault();
+
+      const rootRow = button.closest('#ds-mass-global-units-row');
+      if (!rootRow) return;
+
+      const selectedUnits = [];
+      rootRow.querySelectorAll('input.globalUnitToggle:checked').forEach(cb => {
+        const u = cb.dataset.unit;
+        if (u) selectedUnits.push(u);
+      });
+
+      const maxCfg = {};
+      rootRow.querySelectorAll('input.globalUnitMax').forEach(inp => {
+        const u = inp.dataset.unit;
+        if (!u) return;
+        const val = parseInt(inp.value, 10);
+        if (Number.isFinite(val) && val > 0) maxCfg[u] = val;
+      });
+
+      // Semantik:
+      //   null => default/all (wenn wirklich alle angehakt)
+      //   []   => ausdrücklich keine
+      const total = rootRow.querySelectorAll('input.globalUnitToggle').length;
+      const unitsVal = (total && selectedUnits.length === total) ? null : selectedUnits;
+
+      let status = button.parentElement.querySelector('.ds-mass-apply-status');
+      if (!status) {
+        status = document.createElement('span');
+        status.className = 'ds-mass-apply-status';
+        status.setAttribute('role', 'status');
+        button.after(status);
+      }
+      if (!total) {
+        status.textContent = 'Keine Einheiten gefunden.';
+        return;
+      }
+      const st = NS.settings.loadSettings();
+      st.enabledUnits = null;
+      st.globalTemplate = { units: unitsVal, max: maxCfg };
+      st.appliedTemplate = { units: unitsVal, max: maxCfg };
+      // Apply replaces previous overrides, including villages on other pages.
+      st.perVillage = {};
+      if (!NS.settings.saveSettings(st)) {
+        status.textContent = 'Speichern fehlgeschlagen.';
+        return;
       }
 
-      // Defaults speichern (Units + Max pro Dorf)
-      $(document).on('click', '.ds-mass-save', function (e) {
-        if (shouldAbortForBotGuard(e)) return;
-        e.preventDefault();
-
-        const st = NS.settings.loadSettings();
-        const perVillage = {};
-
-        document.querySelectorAll('.ds-mass-village-units input.villageUnitToggle').forEach(cb => {
-          const vId = cb.dataset.village;
-          const unit = cb.dataset.unit;
-          if (!vId || !unit) return;
-
-          const cell = cb.closest('td');
-          const maxInput = cell ? cell.querySelector('.villageUnitMax') : null;
-
-          if (!perVillage[vId]) perVillage[vId] = { units: [], max: {} };
-
-          if (cb.checked && !perVillage[vId].units.includes(unit)) perVillage[vId].units.push(unit);
-
-          if (maxInput) {
-            const val = parseInt(maxInput.value, 10);
-            if (Number.isFinite(val) && val > 0) perVillage[vId].max[unit] = val;
-          }
-        });
-
-        st.perVillage = perVillage;
-        st.enabledUnits = null; // ab jetzt pro Dorf
-        NS.settings.saveSettings(st);
-
-        try {
-          if (window.UI && typeof window.UI.SuccessMessage === 'function') {
-            window.UI.SuccessMessage('Einstellungen gespeichert.');
-          }
-        } catch { /* ignore */ }
-
-        console.log('[DSMassScavenger] Defaults pro Dorf gespeichert:', st);
+      root.querySelectorAll('.ds-mass-village-units input.villageUnitToggle').forEach(cb => {
+        cb.checked = unitsVal === null || unitsVal.includes(cb.dataset.unit);
       });
-
-      // Defaults löschen
-      $(document).on('click', '.ds-mass-clear', function (e) {
-        if (shouldAbortForBotGuard(e)) return;
-        e.preventDefault();
-        localStorage.removeItem(NS.constants.LS_KEY_SETTINGS);
-
-        // Per-Dorf UI reset
-        document.querySelectorAll('.ds-mass-village-units input.villageUnitToggle').forEach(cb => { cb.checked = true; });
-        document.querySelectorAll('.ds-mass-village-units input.villageUnitMax').forEach(inp => { inp.value = ''; });
-
-        // Global UI reset
-        document.querySelectorAll('#ds-mass-global-units-row input.globalUnitToggle').forEach(cb => { cb.checked = true; });
-        document.querySelectorAll('#ds-mass-global-units-row input.globalUnitMax').forEach(inp => { inp.value = ''; });
-        const modeSel = document.getElementById('ds-mass-mode-select');
-        if (modeSel) modeSel.value = 'optimized';
-
-        console.log('[DSMassScavenger] Defaults gelöscht, alle Units aktiviert & Max-Werte zurückgesetzt.');
+      root.querySelectorAll('.ds-mass-village-units input.villageUnitMax').forEach(inp => {
+        inp.value = maxCfg[inp.dataset.unit] ?? '';
       });
-
-      // Apply-to-all
-      $(document).on('click', '.ds-mass-apply-all', function (e) {
-        if (shouldAbortForBotGuard(e)) return;
-        e.preventDefault();
-
-        const rootRow = document.getElementById('ds-mass-global-units-row');
-        if (!rootRow) return;
-
-        const selectedUnits = [];
-        rootRow.querySelectorAll('input.globalUnitToggle:checked').forEach(cb => {
-          const u = cb.dataset.unit;
-          if (u) selectedUnits.push(u);
-        });
-
-        const maxCfg = {};
-        rootRow.querySelectorAll('input.globalUnitMax').forEach(inp => {
-          const u = inp.dataset.unit;
-          if (!u) return;
-          const val = parseInt(inp.value, 10);
-          if (Number.isFinite(val) && val > 0) maxCfg[u] = val;
-        });
-
-        // Semantik:
-        //   null => default/all (wenn wirklich alle angehakt)
-        //   []   => ausdrücklich keine
-        const total = rootRow.querySelectorAll('input.globalUnitToggle').length;
-        const unitsVal = (total && selectedUnits.length === total) ? null : selectedUnits;
-
-        // alle Dörfer einsammeln
-        const villageIds = new Set();
-        document.querySelectorAll('.ds-mass-village-units input.villageUnitToggle').forEach(cb => {
-          const v = cb.dataset.village;
-          if (v) villageIds.add(v);
-        });
-
-        // UI updaten + Settings in einem Rutsch schreiben
-        const st = NS.settings.loadSettings();
-        st.perVillage ||= {};
-
-        villageIds.forEach(vId => {
-          st.perVillage[vId] = {
-            units: unitsVal === null ? null : unitsVal.slice(),
-            max: { ...maxCfg },
-          };
-
-          // UI spiegeln
-          root.querySelectorAll(`.ds-mass-village-units input.villageUnitToggle[data-village="${CSS.escape(vId)}"]`).forEach(cb => {
-            const u = cb.dataset.unit;
-            cb.checked = unitsVal === null ? true : unitsVal.includes(u);
-          });
-          root.querySelectorAll(`.ds-mass-village-units input.villageUnitMax[data-village="${CSS.escape(vId)}"]`).forEach(inp => {
-            const u = inp.dataset.unit;
-            inp.value = (maxCfg[u] && maxCfg[u] > 0) ? String(maxCfg[u]) : '';
-          });
-        });
-
-        st.enabledUnits = null; // ab jetzt pro Dorf
-        st.globalTemplate = { units: unitsVal === null ? null : unitsVal.slice(), max: { ...maxCfg } };
-        NS.settings.saveSettings(st);
-
-        try {
-          if (window.UI && typeof window.UI.SuccessMessage === 'function') {
-            window.UI.SuccessMessage('Defaults applied to all villages.');
-          }
-        } catch { /* ignore */ }
-
-        console.log('[DSMassScavenger] Apply-to-all:', { units: unitsVal, max: maxCfg, villages: villageIds.size });
-      });
-    }
+      status.textContent = 'Angewendet (' + selectedUnits.length + '/' + total + ' Einheiten)';
+      window.UI?.SuccessMessage?.('Vorlage auf alle Dörfer angewendet.');
+    });
   }
 
   NS.uiEvents = { bindOnce };

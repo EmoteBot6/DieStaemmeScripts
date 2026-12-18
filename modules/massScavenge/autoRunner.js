@@ -3,7 +3,6 @@
 
   const ROOT = (window.DSTools ||= {});
   const NS = (ROOT.massScavenge ||= {});
-  const $ = window.jQuery;
 
   const { MASS_ITER_LIMIT, MASS_STEP_DELAY_MS } = NS.constants || {
     MASS_ITER_LIMIT: 50,
@@ -80,14 +79,7 @@
     const api = window.DSMassScavenger;
     if (api && typeof api.isReady === 'function') return !!api.isReady();
 
-    // Fallback (wie boot.js)
-    const root = document.querySelector('#scavenge_mass_screen');
-    if (!root) return false;
-    if (!root.querySelector('.candidate-squad-widget')) return false;
-    if (!root.querySelector('td.option')) return false;
-    if (!root.querySelector('input.unitsInput')) return false;
-    if (!root.querySelector('.btn-send')) return false;
-    return true;
+    return false;
   }
 
   // -----------------------------
@@ -155,7 +147,11 @@
 
     refreshScheduled = true;
 
-    console.log('[DSMassScavengerAuto] Reload geplant in ~', Math.round(useDelay), 'ms',
+    const seconds = Math.round(useDelay / 1000);
+    const countdown = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+      .map(value => String(value).padStart(2, '0')).join(':');
+    const reloadAt = new Date(Date.now() + useDelay).toTimeString().slice(0, 8);
+    console.log(`[DSMassScavengerAuto] Reload geplant in ~${countdown} um ${reloadAt} Uhr`,
       delayMs == null ? '(Fallback, keine return_time)' : '(JSON return_time)');
 
     gateTimeout(() => {
@@ -260,7 +256,7 @@
     }
 
     const btn = document.querySelector(BTN_SEL);
-    if (!btn || btn.disabled) {
+    if (!btn || btn.matches('[disabled], [aria-disabled="true"], .disabled')) {
       console.warn('[DSMassScavengerAuto] Offizieller Senden-Button fehlt/disabled:', BTN_SEL);
       finishRunAndMaybeReload('btn-missing-disabled');
       return;
