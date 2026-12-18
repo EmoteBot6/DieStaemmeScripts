@@ -90,8 +90,32 @@
     return subdomain;
   }
 
+  // Older userscripts can load the farmer before either scavenging module.
+  function ensurePanelStack() {
+    const ui = (window.DSUI ||= {});
+    if (ui.appendPanel) return;
+    let stack = document.getElementById("ds-panel-container");
+    if (!stack) {
+      stack = document.createElement("div");
+      stack.id = "ds-panel-container";
+      stack.style.cssText = `
+        position:fixed;top:100px;right:20px;z-index:9999;display:flex;flex-direction:column;
+        align-items:flex-end;gap:8px;max-height:calc(100vh - 110px);
+        max-width:calc(100vw - 30px);overflow:auto;padding:4px;`;
+      document.body.appendChild(stack);
+    }
+    ui.appendPanel = panel => {
+      Object.assign(panel.style, { position: "static", flexShrink: "0" });
+      stack.appendChild(panel);
+    };
+    const single = document.getElementById("dsu-auto-toggle");
+    if (single && !stack.contains(single)) ui.appendPanel(single);
+  }
+
   function createUnitsInputPanel() {
     const container = document.createElement("div");
+    container.id = "dsu-baba-settings";
+    container.style.order = "2";
     container.style.position = "fixed";
     container.style.top = "150px";
     container.style.right = "20px";
@@ -175,8 +199,7 @@
 
     container.appendChild(delayInput);
 
-    if (window.DSUI?.appendPanel) window.DSUI.appendPanel(container);
-    else document.body.appendChild(container);
+    window.DSUI.appendPanel(container);
   }
 
   function getStartCoordFromHeader() {
@@ -320,6 +343,8 @@
 
   function createToggleButton() {
     const toggleButton = document.createElement("button");
+    toggleButton.id = "dsu-baba-toggle";
+    toggleButton.style.order = "1";
     toggleButton.textContent = farmingEnabled ? "Farming: ON" : "Farming: OFF";
     toggleButton.style.position = "fixed";
     toggleButton.style.top = "100px";
@@ -350,8 +375,7 @@
       }
     });
 
-    if (window.DSUI?.appendPanel) window.DSUI.appendPanel(toggleButton);
-    else document.body.appendChild(toggleButton);
+    window.DSUI.appendPanel(toggleButton);
   }
 
   function observeConfirmButton() {
@@ -378,6 +402,7 @@
     if (window.__babaFarmerInitialized) return;
     window.__babaFarmerInitialized = true;
 
+    ensurePanelStack();
     createToggleButton();
     createUnitsInputPanel();
 

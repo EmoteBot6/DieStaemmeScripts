@@ -134,18 +134,33 @@
   // --------- UI ----------
   function addToggleUI() {
     if (document.getElementById('dsu-auto-toggle')) return;
-    const box = jQuery(`
-      <div id="dsu-auto-toggle" style="
-        position:fixed;right:10px;bottom:50px;z-index:9999;
-        background:#222;color:#fff;padding:8px 10px;border-radius:8px;
-        box-shadow:0 4px 18px rgba(0,0,0,.3);font:12px system-ui;display:flex;align-items:center;gap:8px;">
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
-          <input id="autoEnabledBox" type="checkbox" ${autoEnabled ? 'checked' : ''}>
-          Auto Raubzug
-        </label>
-      </div>
-    `);
-    jQuery('body').append(box);
+    const box = document.createElement('div');
+    box.id = 'dsu-auto-toggle';
+    box.style.cssText = `
+      position:fixed;top:120px;right:20px;z-index:9999;background-color:#f9f9f9;
+      padding:10px;border:1px solid #ccc;border-radius:8px;box-shadow:0 0 5px rgba(0,0,0,0.2);
+      box-sizing:border-box;width:min(250px, calc(100vw - 48px));max-width:100%;
+      font-size:14px;display:flex;flex-direction:column;align-items:stretch;gap:8px;order:-1;`;
+    box.innerHTML = `
+      <input id="autoEnabledBox" type="checkbox" hidden ${autoEnabled ? 'checked' : ''}>
+      <button type="button" aria-label="Auto Raubzug" style="
+        box-sizing:border-box;width:100%;white-space:normal;overflow-wrap:anywhere;
+        padding:8px 12px;font-weight:bold;border-radius:8px;border:0;color:#fff;
+        box-shadow:0 2px 10px rgba(0,0,0,.2);cursor:pointer;"></button>`;
+
+    const cb = box.querySelector('#autoEnabledBox');
+    const toggle = box.querySelector('button');
+    function updateToggle() {
+      toggle.textContent = cb.checked ? 'Auto Raubzug: ON' : 'Auto Raubzug: OFF';
+      toggle.style.background = cb.checked ? '#4CAF50' : '#f44336';
+      toggle.setAttribute('aria-pressed', String(cb.checked));
+    }
+    toggle.addEventListener('click', () => cb.click());
+    jQuery(cb).on('change', updateToggle);
+    updateToggle();
+
+    if (window.DSUI?.appendPanel) window.DSUI.appendPanel(box);
+    else document.body.appendChild(box);
     jQuery('#autoEnabledBox').on('change', function () {
       autoEnabled = jQuery(this).is(':checked');
       localStorage.setItem(AUTO_KEY, JSON.stringify(autoEnabled));

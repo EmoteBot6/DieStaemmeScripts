@@ -353,44 +353,63 @@
 
     const box = document.createElement('div');
     box.id = 'ds-mass-scav-auto-box';
-    box.style.cssText = [
-      'position:fixed',
-      'right:10px',
-      'bottom:90px',
-      'z-index:9999',
-      'background:#222',
-      'color:#fff',
-      'padding:8px 10px',
-      'border-radius:8px',
-      'box-shadow:0 4px 18px rgba(0,0,0,.3)',
-      'font:12px system-ui',
-      'display:flex',
-      'align-items:center',
-      'gap:10px'
-    ].join(';');
-
-    const label = document.createElement('label');
-    label.style.cssText = 'display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none';
+    box.style.cssText = `
+      position:fixed;top:120px;right:20px;z-index:9999;background-color:#f9f9f9;
+      padding:10px;border:1px solid #ccc;border-radius:8px;box-shadow:0 0 5px rgba(0,0,0,0.2);
+      box-sizing:border-box;width:min(250px, calc(100vw - 48px));max-width:100%;
+      font-size:14px;display:flex;flex-direction:column;align-items:stretch;gap:8px;`;
 
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.id = 'dsMassScavAutoEnabled';
     cb.checked = !!autoEnabled;
+    cb.hidden = true;
 
-    const title = document.createElement('span');
-    title.textContent = 'Auto Massenraubzug';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('aria-label', 'Auto Massenraubzug');
+    button.style.cssText = `
+      box-sizing:border-box;width:100%;white-space:normal;overflow-wrap:anywhere;
+      padding:8px 12px;font-weight:bold;border-radius:8px;border:0;color:#fff;
+      box-shadow:0 2px 10px rgba(0,0,0,.2);cursor:pointer;`;
 
     const status = document.createElement('span');
     status.id = 'ds-mass-scav-auto-status';
-    status.style.cssText = 'opacity:.75;font-size:11px';
+    status.style.cssText = 'color:#444;font-size:12px;text-align:center;white-space:normal;overflow-wrap:anywhere';
+    box.append(cb, button, status);
 
-    label.appendChild(cb);
-    label.appendChild(title);
+    function updateToggle() {
+      button.textContent = cb.checked ? 'Auto Massenraubzug: ON' : 'Auto Massenraubzug: OFF';
+      button.style.background = cb.checked ? '#4CAF50' : '#f44336';
+      button.setAttribute('aria-pressed', String(cb.checked));
+      status.hidden = !cb.checked;
+      status.textContent = '';
+    }
+    button.addEventListener('click', () => cb.click());
+    cb.addEventListener('change', updateToggle);
+    updateToggle();
 
-    box.appendChild(label);
-    box.appendChild(status);
-
-    document.body.appendChild(box);
+    const ui = (window.DSUI ||= {});
+    if (!ui.appendPanel) {
+      // Older loaders can mount the single-village toggle before or after this one.
+      let stack = document.getElementById('ds-panel-container');
+      if (!stack) {
+        stack = document.createElement('div');
+        stack.id = 'ds-panel-container';
+        stack.style.cssText = `
+          position:fixed;top:120px;right:20px;z-index:9999;display:flex;flex-direction:column;
+          align-items:flex-end;gap:8px;max-height:calc(100vh - 130px);
+          max-width:calc(100vw - 30px);overflow:auto;padding:4px;`;
+        document.body.appendChild(stack);
+      }
+      ui.appendPanel = panel => {
+        Object.assign(panel.style, { position: 'static', flexShrink: '0' });
+        stack.appendChild(panel);
+      };
+      const single = document.getElementById('dsu-auto-toggle');
+      if (single && !stack.contains(single)) ui.appendPanel(single);
+    }
+    ui.appendPanel(box);
 
     cb.addEventListener('change', () => {
       autoEnabled = cb.checked;

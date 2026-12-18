@@ -1,5 +1,9 @@
-(function () {
+/* global ModuleLoader */
+(async function () {
   'use strict';
+
+  const params = new URLSearchParams(location.search);
+  if (params.get('screen') !== 'place') return;
 
   const ASSETS = (window.DS_ASSETS_BASE || '').replace(/\/$/, '');
   if (!ASSETS) {
@@ -8,44 +12,34 @@
   }
 
   window.DSTools ||= {};
-  window.DSTools.massScavenge ||= {};
+  const NS = (window.DSTools.massScavenge ||= {});
+  if (NS.loading || NS.autoRunner) return;
 
   const BASE = `${ASSETS}/modules/massScavenge`;
 
-  // WICHTIG: Reihenfolge = Abhängigkeiten
-  const FILES = [
-    'constants.js',
-    'settings.js',
-    'massConfig.js',
-    'ui.js',
-    'logic.js',
-    'autoRunner.js',
-    'uiEvents.js',
-    'boot.js',
-  ];
+  // Auf dem Versammlungsplatz reicht der Schalter. Der Rechner braucht die
+  // folgenden Module in genau dieser Reihenfolge.
+  const parts = params.get('mode') === 'scavenge_mass'
+    ? ['constants', 'settings', 'massConfig', 'ui', 'logic', 'autoRunner', 'uiEvents', 'boot']
+    : ['autoRunner'];
 
-  function loadScriptTag(url) {
-    return new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = url + (url.includes('?') ? '&' : '?') + '_cb=' + Math.floor(Date.now() / 60000);
-      s.async = false;
-      s.onload = () => resolve(url);
-      s.onerror = (e) => reject({ url, e });
-      document.documentElement.appendChild(s);
-    });
-  }
-
-  (async () => {
-    try {
-      for (const f of FILES) {
-        const url = `${BASE}/${f}`;
-        console.log('[MassScav][LOAD]', url);
-        await loadScriptTag(url);
-        console.log('[MassScav][OK]', url);
+  NS.loading = true;
+  try {
+    // main.user.js wertet dieses Modul im Gültigkeitsbereich von ModuleLoader aus.
+    // So lädt das Userscript selbst die Dateien per GM_xmlhttpRequest, auch von localhost.
+    const loader = new ModuleLoader();
+    for (const part of parts) {
+      if (window.DS_BotGuard?.isActive()) return;
+      const url = `${BASE}/${part}.js`;
+      await loader.loadAll([url]);
+      if (window.DS_BotGuard?.isActive()) return;
+      if (part !== 'boot' && !NS[part]) {
+        throw new Error(`Modul konnte nicht initialisiert werden: ${url}`);
       }
-      console.log('[MassScav] ALL FILES LOADED');
-    } catch (err) {
-      console.error('[MassScav] LOAD FAILED', err);
     }
-  })();
+  } catch (err) {
+    console.error('[MassScav] LOAD FAILED', err);
+  } finally {
+    NS.loading = false;
+  }
 })();
