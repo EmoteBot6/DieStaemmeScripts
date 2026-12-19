@@ -9,12 +9,18 @@ const read = file => readFileSync(resolve(root, file), 'utf8');
 const origin = 'https://de262.die-staemme.de';
 const manifest = manifests.prod;
 const scripts = [
+  'ui/autoPanels.css',
+  'modules/autoRecruit.js', 'modules/farmAssistantAuto.js',
   'config/manifest.prod.json', 'modules/scavenger.auto.js', 'modules/babaFarmer.js',
   ...['massScavenger', 'constants', 'settings', 'massConfig', 'logic', 'ui', 'uiEvents', 'autoRunner', 'boot']
     .map(name => 'modules/massScavenge/' + name + '.js'),
   'modules/notification.js',
 ];
 const responses = Object.fromEntries(scripts.map(path => [manifest.baseUrl + '/' + path, read(path)]));
+for (const path of scripts) {
+  const devPath = path.replace('manifest.prod.json', 'manifest.dev.json');
+  responses[manifests.dev.baseUrl + '/' + devPath] = read(devPath);
+}
 
 const test = base.extend({
   openGame: async ({ page, context }, use) => {

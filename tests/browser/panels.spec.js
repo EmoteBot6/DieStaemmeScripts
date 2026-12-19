@@ -1,10 +1,52 @@
 const { test, expect } = require('./game');
 
 const ids = ['autoScavenge', 'calcMassScavenge', 'babaFarmer'];
-const panels = ['#dsu-auto-toggle', '#ds-mass-scav-auto-box', '#dsu-baba-toggle', '#dsu-baba-settings'];
+const panels = ['#dsu-auto-toggle', '#ds-mass-scav-auto-box', '#dsu-baba-settings'];
 const single = 'scavenger.auto.js';
 const mass = 'autoRunner.js';
 const farmer = 'babaFarmer.js';
+
+test('farmer alone uses one shared panel', async ({ page, openGame }) => {
+  await openGame('screen=place', ['babaFarmer']);
+  await expect(page.locator('#ds-panel-container > *')).toHaveCount(1);
+  const panel = page.locator('#dsu-baba-settings');
+  await expect(panel).toHaveCSS('width', '250px');
+  await expect(panel.locator('#dsu-baba-toggle')).toHaveCSS('background-color', 'rgb(244, 67, 54)');
+});
+
+test('recruiting keeps unrestricted duration fields across reloads', async ({ page, openGame }) => {
+  await openGame('screen=train&mode=mass', ['autoRecruit']);
+  for (const [unit, value] of [['Seconds', '400'], ['Minutes', '70'], ['Hours', '2']]) {
+    const field = page.getByLabel(unit, { exact: true });
+    await field.fill(value);
+    await field.blur();
+  }
+  expect(await page.evaluate(() => localStorage.recruitDelaySeconds)).toBe('11800');
+  await page.reload();
+  await expect(page.getByLabel('Seconds', { exact: true })).toHaveValue('400');
+});
+
+test('dev keeps both toggles in view on long pages', async ({ page, openGame }) => {
+  await openGame('screen=place&dstools_env=dev', ids.slice(0, 2));
+  await page.addStyleTag({ content: '#content_value { height: 3000px }' });
+  await expect(page.locator('#ds-panel-container')).toHaveCSS('top', '120px');
+  await expect(page.locator('#dsu-auto-toggle button')).toBeInViewport();
+  await expect(page.locator('#ds-mass-scav-auto-box button')).toBeInViewport();
+});
+
+for (const [id, query] of [
+  ['autoRecruit', 'screen=train&mode=mass'],
+  ['farmAssistantAuto', 'screen=am_farm'],
+]) {
+  test(id + ' uses the shared panel and delay styles', async ({ page, openGame }) => {
+    await openGame(query, [id]);
+    const panel = page.locator('.ds-auto-panel');
+    await expect(panel).toHaveCSS('width', '250px');
+    const color = id === 'autoRecruit' ? 'rgb(76, 175, 80)' : 'rgb(244, 67, 54)';
+    await expect(panel.locator('.ds-auto-toggle')).toHaveCSS('background-color', color);
+    await expect(panel.locator('.ds-auto-range input').first()).toHaveCSS('padding', '4px 6px');
+  });
+}
 
 async function checkStack(page, selectors) {
   const stack = page.locator('#ds-panel-container');

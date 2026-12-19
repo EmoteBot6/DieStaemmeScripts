@@ -27,6 +27,7 @@ async function boot(t, query, {
     const file = url.href.slice(base.length);
     assert.ok(!file.includes('..'));
     const isManifest = file === manifestPath;
+    if (file === 'ui/autoPanels.css') return req.onload({ status: 200, responseText: read(file) });
     if (!isManifest) files.push(file);
     if (respond) return respond(req, file, ctx);
     const responseText = isManifest || execute ? read(file) : '';

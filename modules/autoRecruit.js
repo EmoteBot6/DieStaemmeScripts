@@ -105,10 +105,7 @@
     toggle.addEventListener('click', refresh);
     refresh();
     const controls = document.createElement('div');
-    controls.style.flexBasis = '100%';
     controls.append(status, ' ', save, ' ', clear);
-    container.style.flexWrap = 'wrap';
-    container.style.maxWidth = '300px';
     container.appendChild(controls);
   }
 
@@ -131,60 +128,58 @@
   }
 
   // ---- UI -------------------------------------------------------------------
-  function styleLikeAutoScavenge(btn, isOn) {
-    btn.style.padding = '8px 12px';
-    btn.style.fontWeight = 'bold';
-    btn.style.borderRadius = '8px';
-    btn.style.border = '0';
-    btn.style.color = '#fff';
-    btn.style.background = isOn ? '#4CAF50' : '#f44336';
-    btn.style.boxShadow = '0 2px 10px rgba(0,0,0,.2)';
-    btn.style.cursor = 'pointer';
-  }
-
   function createControlPanel() {
     if (document.getElementById('dsu-auto-recruit')) return;
 
     const container = document.createElement('div');
     container.id = 'dsu-auto-recruit';
-    container.style.position = 'fixed';
-    container.style.top = '120px';
-    container.style.right = '20px';
-    container.style.zIndex = 9999;
-    container.style.backgroundColor = '#f9f9f9';
-    container.style.padding = '10px';
-    container.style.border = '1px solid #ccc';
-    container.style.borderRadius = '8px';
-    container.style.boxShadow = '0 0 5px rgba(0,0,0,0.2)';
-    container.style.fontSize = '14px';
-    container.style.display = 'flex';
-    container.style.alignItems = 'center';
-    container.style.gap = '8px';
+    container.className = 'ds-auto-panel';
 
     const toggleButton = document.createElement('button');
     toggleButton.textContent = recruitingEnabled ? 'Recruiting: ON' : 'Recruiting: OFF';
-    styleLikeAutoScavenge(toggleButton, recruitingEnabled);
+    toggleButton.type = 'button';
+    toggleButton.className = 'ds-auto-toggle';
+    toggleButton.setAttribute('aria-pressed', String(recruitingEnabled));
 
     toggleButton.addEventListener('click', () => {
       recruitingEnabled = !recruitingEnabled;
       localStorage.setItem('recruitingEnabled', JSON.stringify(recruitingEnabled));
       toggleButton.textContent = recruitingEnabled ? 'Recruiting: ON' : 'Recruiting: OFF';
-      styleLikeAutoScavenge(toggleButton, recruitingEnabled);
+      toggleButton.setAttribute('aria-pressed', String(recruitingEnabled));
       if (recruitingEnabled) startRecruiting(); else stopRecruiting();
     });
 
-    const delayLabel = document.createElement('label');
-    delayLabel.textContent = 'Delay (s): ';
+    container.appendChild(toggleButton);
+    const range = document.createElement('div');
+    range.className = 'ds-auto-range ds-duration';
+    const total = ([hours, minutes, seconds]) => hours * 3600 + minutes * 60 + seconds;
+    let parts = (localStorage.getItem('recruitDelayParts') || '').split(',').map(Number);
+    if (parts.length !== 3 || total(parts) !== recruitDelaySeconds ||
+        parts.some(value => !Number.isInteger(value) || value < 0)) {
+      parts = [0, 0, recruitDelaySeconds];
+    }
 
-    const delayInput = document.createElement('input');
-    delayInput.type = 'number';
-    delayInput.min = '1';
-    delayInput.value = String(recruitDelaySeconds);
-    delayInput.style.width = '56px';
+    const fields = ['Hours', 'Minutes', 'Seconds'].map((unit, index) => {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.min = '0';
+      input.value = parts[index];
+      label.append(unit, input);
+      range.appendChild(label);
+      return input;
+    });
 
-    delayInput.addEventListener('change', () => {
-      const v = parseInt(delayInput.value, 10);
-      recruitDelaySeconds = Number.isFinite(v) && v >= 1 ? v : 5;
+    range.addEventListener('change', () => {
+      const values = fields.map(input => Number(input.value));
+      const seconds = total(values);
+      if (fields.some(input => !input.validity.valid) || seconds < 1) {
+        fields.forEach((input, i) => { input.value = parts[i]; });
+        return;
+      }
+      parts = values;
+      recruitDelaySeconds = seconds;
+      localStorage.setItem('recruitDelayParts', parts.join(','));
       localStorage.setItem('recruitDelaySeconds', String(recruitDelaySeconds));
       if (recruitingEnabled) {
         stopRecruiting();
@@ -192,9 +187,8 @@
       }
     });
 
-    container.appendChild(toggleButton);
-    container.appendChild(delayLabel);
-    container.appendChild(delayInput);
+    container.appendChild(document.createTextNode('Delay'));
+    container.appendChild(range);
     addPresetControls(container, toggleButton);
     if (window.DSUI?.appendPanel) window.DSUI.appendPanel(container);
     else document.body.appendChild(container);
