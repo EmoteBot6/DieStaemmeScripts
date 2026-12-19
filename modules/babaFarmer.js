@@ -115,38 +115,25 @@
   function createUnitsInputPanel() {
     const container = document.createElement("div");
     container.id = "dsu-baba-settings";
-    container.style.order = "2";
-    container.style.position = "fixed";
-    container.style.top = "150px";
-    container.style.right = "20px";
-    container.style.zIndex = 9999;
-    container.style.backgroundColor = "#f9f9f9";
-    container.style.padding = "10px";
-    container.style.border = "1px solid #ccc";
-    container.style.borderRadius = "8px";
-    container.style.boxShadow = "0 0 5px rgba(0,0,0,0.2)";
-    container.style.fontSize = "14px";
-    container.style.maxHeight = "400px";
-    container.style.overflowY = "auto";
+    container.className = "ds-auto-panel";
+    container.appendChild(createToggleButton());
 
-    const title = document.createElement("div");
+    const title = document.createElement("strong");
     title.textContent = "Units to Send";
-    title.style.fontWeight = "bold";
-    title.style.marginBottom = "6px";
     container.appendChild(title);
 
     for (const unit in unitsToSend) {
       const row = document.createElement("div");
-      row.style.marginBottom = "4px";
+      row.className = "ds-unit-row";
 
       const label = document.createElement("label");
       label.textContent = unit;
-      label.style.marginRight = "5px";
+      label.htmlFor = "ds-baba-" + unit;
 
       const input = document.createElement("input");
       input.type = "number";
       input.value = unitsToSend[unit];
-      input.style.width = "50px";
+      input.id = label.htmlFor;
       input.min = 0;
 
       input.addEventListener("change", () => {
@@ -161,16 +148,12 @@
 
     const radiusTitle = document.createElement("div");
     radiusTitle.textContent = "Farm Radius";
-    radiusTitle.style.marginTop = "10px";
-    radiusTitle.style.fontWeight = "bold";
     container.appendChild(radiusTitle);
 
     const radiusInput = document.createElement("input");
     radiusInput.type = "number";
     radiusInput.value = radius;
     radiusInput.min = 1;
-    radiusInput.style.width = "50px";
-    radiusInput.style.marginTop = "5px";
 
     radiusInput.addEventListener("change", () => {
       radius = parseInt(radiusInput.value) || 5;
@@ -181,16 +164,12 @@
 
     const delayTitle = document.createElement("div");
     delayTitle.textContent = "Delay";
-    delayTitle.style.marginTop = "10px";
-    delayTitle.style.fontWeight = "bold";
     container.appendChild(delayTitle);
 
     const delayInput = document.createElement("input");
     delayInput.type = "number";
     delayInput.value = farmingIntervalDelay;
     delayInput.min = 1;
-    delayInput.style.width = "50px";
-    delayInput.style.marginTop = "5px";
 
     delayInput.addEventListener("change", () => {
       farmingIntervalDelay = parseInt(delayInput.value) || 250;
@@ -344,19 +323,10 @@
   function createToggleButton() {
     const toggleButton = document.createElement("button");
     toggleButton.id = "dsu-baba-toggle";
-    toggleButton.style.order = "1";
+    toggleButton.type = "button";
+    toggleButton.className = "ds-auto-toggle";
     toggleButton.textContent = farmingEnabled ? "Farming: ON" : "Farming: OFF";
-    toggleButton.style.position = "fixed";
-    toggleButton.style.top = "100px";
-    toggleButton.style.right = "20px";
-    toggleButton.style.zIndex = 9999;
-    toggleButton.style.padding = "8px 12px";
-    toggleButton.style.backgroundColor = farmingEnabled ? "#4CAF50" : "#f44336";
-    toggleButton.style.color = "white";
-    toggleButton.style.border = "none";
-    toggleButton.style.borderRadius = "5px";
-    toggleButton.style.cursor = "pointer";
-    toggleButton.style.fontWeight = "bold";
+    toggleButton.setAttribute("aria-pressed", String(farmingEnabled));
 
     toggleButton.addEventListener("click", () => {
       farmingEnabled = !farmingEnabled;
@@ -364,9 +334,7 @@
       toggleButton.textContent = farmingEnabled
         ? "Farming: ON"
         : "Farming: OFF";
-      toggleButton.style.backgroundColor = farmingEnabled
-        ? "#4CAF50"
-        : "#f44336";
+      toggleButton.setAttribute("aria-pressed", String(farmingEnabled));
 
       if (farmingEnabled) {
         startFarming();
@@ -375,7 +343,7 @@
       }
     });
 
-    window.DSUI.appendPanel(toggleButton);
+    return toggleButton;
   }
 
   function observeConfirmButton() {
@@ -403,7 +371,6 @@
     window.__babaFarmerInitialized = true;
 
     ensurePanelStack();
-    createToggleButton();
     createUnitsInputPanel();
 
     if (farmingEnabled) {

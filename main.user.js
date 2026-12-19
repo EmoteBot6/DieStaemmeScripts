@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SpeckMichs Die Stämme Tool Collection
 // @namespace    https://github.com/EmoteBot6
-// @version      3.5.2
+// @version      3.5.5
 // @description  Erweitert die Die Stämme Erfahrung mit einigen Tools und Skripten
 // @author       SpeckMich
 // @connect      raw.githubusercontent.com
@@ -908,18 +908,15 @@
     });
   }
 
-  function gmFetchJson(url) {
+  function gmFetchText(url) {
     return new Promise((resolve, reject) => {
       GM_xmlhttpRequest({
         method: "GET",
         url,
         timeout: 15000,
         onload: (r) => {
-          try {
-            resolve(JSON.parse(r.responseText));
-          } catch (e) {
-            reject(e);
-          }
+          if (r.status >= 400) reject(new Error("HTTP " + r.status));
+          else resolve(r.responseText);
         },
         onerror: reject,
         ontimeout: () => reject(new Error("timeout")),
@@ -960,7 +957,7 @@
     if (!stack) {
       stack = document.createElement("div");
       stack.id = "ds-panel-container";
-      const top = panel.style.top || "100px";
+      const top = panel.style.top || (panel.matches(".ds-auto-panel") ? "var(--ds-auto-top, 120px)" : "100px");
       Object.assign(stack.style, {
         position: "fixed", top, right: "20px", zIndex: "9999",
         display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "8px",
@@ -981,12 +978,14 @@
 
     let modules = CONFIG.modules; // Fallback
     let assetsBase = "";
+    let panelCssUrl;
 
     try {
       const manifestUrl = MANIFEST_URLS[env];
-      const manifest = await gmFetchJson(cacheBust(manifestUrl));
+      const manifest = JSON.parse(await gmFetchText(cacheBust(manifestUrl)));
       modules = modulesFromManifest(manifest);
       assetsBase = manifest.assetsBase || manifest.baseUrl || "";
+      panelCssUrl = (manifest.baseUrl || assetsBase) + "/ui/autoPanels.css";
       log.info(`Manifest (${env}) geladen. DS_ASSETS_BASE=`, assetsBase);
     } catch (e) {
       log.warn("Manifest laden fehlgeschlagen, nutze CONFIG.modules.", e);
@@ -1015,6 +1014,17 @@
     window.loadModules = async function loadModules() {
       const moduleUrls = await resolveModuleUrls(getContext()); // await (changed)
       if (!moduleUrls.length) return;
+      const panelModule = /\/(scavenger\.auto|massScavenger|autoRecruit|farmAssistantAuto|babaFarmer)\.js(?:\?|$)/;
+      if (moduleUrls.some(url => panelModule.test(url)) && !document.getElementById("ds-auto-styles")) {
+        try {
+          const style = document.createElement("style");
+          style.id = "ds-auto-styles";
+          style.textContent = await gmFetchText(cacheBust(panelCssUrl));
+          document.head.appendChild(style);
+        } catch (e) {
+          log.warn("Auto-Panel CSS konnte nicht geladen werden", e);
+        }
+      }
       const loader = new ModuleLoader();
       loader.loadAll(moduleUrls);
     };

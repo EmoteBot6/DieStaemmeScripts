@@ -177,48 +177,23 @@
 
   function updateToggle() {
     toggleBtn.textContent = state.enabled ? 'AM Farm: ON' : 'AM Farm: OFF';
-    toggleBtn.style.backgroundColor = state.enabled ? '#4CAF50' : '#f44336';
+    toggleBtn.setAttribute('aria-pressed', String(state.enabled));
   }
 
   function createUI() {
     const box = document.createElement('div');
-    Object.assign(box.style, {
-      position: 'fixed',
-      top: '130px',
-      right: '20px',
-      zIndex: 9999,
-      background: '#f9f9f9',
-      border: '1px solid #ccc',
-      borderRadius: '8px',
-      padding: '10px',
-      width: '170px',
-      fontSize: '13px',
-      boxShadow: '0 0 6px rgba(0,0,0,0.2)',
-    });
-
-    const title = document.createElement('div');
-    title.textContent = 'Farm-Assistent';
-    title.style.fontWeight = 'bold';
-    title.style.marginBottom = '6px';
-    box.appendChild(title);
+    box.className = 'ds-auto-panel';
 
     toggleBtn = document.createElement('button');
-    Object.assign(toggleBtn.style, {
-      width: '100%',
-      marginBottom: '6px',
-      border: 'none',
-      color: '#fff',
-      padding: '6px',
-      cursor: 'pointer',
-      fontWeight: 'bold',
-    });
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'ds-auto-toggle';
     toggleBtn.onclick = () => (state.enabled ? stop() : start());
     box.appendChild(toggleBtn);
 
     for (const key of ['delay', 'reload']) {
       box.appendChild(label(key === 'delay' ? 'Delay (ms)' : 'Reload (ms)'));
       const range = document.createElement('div');
-      range.style.display = 'flex';
+      range.className = 'ds-auto-range';
       const min = numberInput(key, key + ' Min. (ms)');
       const max = numberInput(key + 'Max', key + ' Max. (ms, optional)');
       max.placeholder = 'fest';
@@ -241,7 +216,6 @@
 
     box.appendChild(label('Button'));
     const select = document.createElement('select');
-    select.style.width = '100%';
     select.innerHTML = `
       <option value="a">A</option>
       <option value="b">B</option>
@@ -254,17 +228,11 @@
     box.appendChild(select);
 
     const fallbackWrap = document.createElement('label');
-    Object.assign(fallbackWrap.style, {
-      display: 'block',
-      marginTop: '8px',
-      cursor: 'pointer',
-      userSelect: 'none',
-    });
+    fallbackWrap.className = 'ds-auto-option';
 
     const fallbackInput = document.createElement('input');
     fallbackInput.type = 'checkbox';
     fallbackInput.checked = state.fallback;
-    fallbackInput.style.marginRight = '6px';
     fallbackInput.onchange = () => {
       state.fallback = fallbackInput.checked;
       saveState();
@@ -282,7 +250,6 @@
   function label(text) {
     const el = document.createElement('div');
     el.textContent = text;
-    el.style.marginTop = '6px';
     return el;
   }
 
@@ -296,8 +263,6 @@
     input.required = !optional;
     input.setAttribute('aria-label', title);
     input.value = optional && !state[key] ? '' : state[key];
-    input.style.width = '100%';
-    input.style.minWidth = '0';
     input.onchange = () => {
       if (!input.validity.valid) {
         input.value = optional && !state[key] ? '' : state[key];
