@@ -25,7 +25,7 @@ async function planner(t, url, html) {
   let signal;
   const ctx = await boot(t, url, {
     html, execute: true,
-    store: { dsToolsModulePrefsV2: only('timingSaver', 'ultimateAutoSender', 'twForgeAutoSender') },
+    store: { dsToolsModulePrefsV2: only('confirmEnhancerMap', 'autoSender', 'timingSaver', 'ultimateAutoSender', 'twForgeAutoSender') },
     setup({ w }) {
       w.GM.addValueChangeListener = (key, fn) => {
         assert.equal(key, 'auto_close_signal');

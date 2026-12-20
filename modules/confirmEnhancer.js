@@ -184,12 +184,15 @@ function initCommandUI() {
             <td><div id="ds-date-picker"></div></td>
           </tr>
         `);
-        if (window.DATEPICKER && typeof DATEPICKER.mount === "function") {
+        // The loader downloads the two controls and this module in parallel.
+        const picker = document.getElementById("ds-date-picker");
+        waitFor(() => typeof window.DATEPICKER?.mount === "function").then(ready => {
+          if (!ready || !picker?.isConnected) return;
           DATEPICKER.mount({
-            container: "#ds-date-picker",
+            container: picker,
             onApply: () => { if (typeof manualUpdateCountdown === "function") manualUpdateCountdown(); }
           });
-        }
+        });
 
         // 4) Auto-Senden-Button (UI-Komponente)
         if ($('#autoSendToggle').length === 0) {
@@ -459,7 +462,11 @@ function tryInitConfirmEnhancer(attempts = 0) {
     console.warn("Confirm Enhancer konnte nicht initialisiert werden.");
   }
 }
-document.addEventListener('DOMContentLoaded', () => { tryInitConfirmEnhancer(); });
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => tryInitConfirmEnhancer());
+} else {
+  tryInitConfirmEnhancer();
+}
 
 $(document).on('click', '#troop_confirm_submit', () => {
   clearTabCountdown();

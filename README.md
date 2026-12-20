@@ -7,11 +7,25 @@ Alle Funktionen sind in einzelne Module aufgeteilt und können flexibel gesteuer
 
 ## Modulverwaltung
 
-Die enthaltenen Module lassen sich direkt **ingame über die DS-Tools-Settings** aktivieren oder deaktivieren:
+Unter **DS-Tools** kannst du Funktionen ein- und ausschalten. Wähle bei Bedarf einen Modus und klicke auf **Speichern**. Zusammengehörige Skripte werden automatisch gemeinsam geladen.
 
 <img width="107" height="49" alt="DS-Tools Menü" src="https://github.com/user-attachments/assets/dfd4b477-cf70-4079-bf9c-80da94cf16b8" />
 
-Die Einstellungen sind persistent und gelten accountweit.
+| Funktion | Auswahl |
+| --- | --- |
+| Befehlsplanung und Auto-Sender | Das Bestätigungsfenster enthält die Zeitwahl und den Versandschalter auf der Karte und am Versammlungsplatz. Für den Auto-Sender wählst du DS-Ultimate, TwForge oder beide Planer. Du kannst auch nur die Ankunftszeit aus DS-Ultimate übernehmen. |
+| Raubzüge für ein Dorf | Wähle den Rechner für den manuellen Start oder den Rechner mit Auto-Raubzug. Massenraubzüge bleiben separat schaltbar. |
+| Ressourcen-Balancer | Ein Häkchen aktiviert den Balancer und seinen Menüpunkt im Markt. |
+
+Die Einstellungen gelten accountweit. Unter **Details** siehst du die Dateien, die zum gewählten Modus gehören.
+
+---
+
+## Reichweite auf der Karte
+
+Drücke auf der **Karte** die Taste **F** oder klicke unter der Karte auf **Reichweite**. Gib oben rechts die Laufzeit für den Hinweg ein und wähle eine oder mehrere Einheiten aus. Das Startdorf ist dein aktuell ausgewähltes Dorf.
+
+Die farbigen Linien folgen den Feldgrenzen. Alle Felder innerhalb einer Linie sind in der eingestellten Zeit erreichbar. Einheiten mit gleicher Geschwindigkeit teilen sich eine Farbe. Mit **F** oder **×** schließt du die Anzeige.
 
 ---
 

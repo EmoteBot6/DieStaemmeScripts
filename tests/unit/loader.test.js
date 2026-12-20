@@ -13,7 +13,7 @@ for (const [query, expected] of [
   ['screen=overview', []],
   ['screen=place&village=13366', rally],
   ['mode=call&screen=place', [...rally, 'massSupporter']],
-  ['screen=map', [...shared, 'tooltip', 'pickVillages', 'mapDistanceCalculator']],
+  ['screen=map', [...shared, 'tooltip', 'pickVillages', 'mapDistanceCalculator', 'mapTravelRange']],
   ['screen=main', ['buildHelper']],
   ['screen=overview_villages', ['overviewCombined', 'incRenamer']],
   ['screen=market', ['resBalancerMenu']],
@@ -41,8 +41,7 @@ for (const [url, expected] of [
   ['https://ds-ultimate.de/tools/attackPlanner/32/', []],
 ]) {
   test('planner route ' + url, async t => {
-    // The TwForge integration must still start with an older "off" preference.
-    const store = { dsToolsModulePrefsV2: only('timingSaver', 'ultimateAutoSender') };
+    const store = { dsToolsModulePrefsV2: only('confirmEnhancerMap', 'autoSender', 'timingSaver', 'ultimateAutoSender', 'twForgeAutoSender') };
     const { files } = await boot(t, url, { store });
     assert.deepEqual(files.map(file => byFile.get(file)).sort(), expected);
   });
@@ -72,15 +71,19 @@ test('current preferences win over legacy URLs and legacy settings win over defa
   assert.deepEqual(files.map(file => byFile.get(file)).sort(), ['baseUI', 'incOrganizer', 'incReminder']);
 });
 
-test('settings isolate the page, list each screen and persist only overrides', async t => {
+test('settings isolate the page, list each feature once and persist only overrides', async t => {
   const url = 'https://example.invalid/?x="><strong id="unexpected">test</strong>';
   const store = { dsToolsUserSettings: { incWebhookURL: url, other: 42 } };
-  const { d, files, clock } = await boot(t, 'screen=dstools', {
+  const { w, d, files, clock } = await boot(t, 'screen=dstools', {
     html: '<div id="content_value"></div>', store,
   });
   assert.deepEqual(files, []);
   const boxes = [...d.querySelectorAll('input[data-id]')];
-  assert.deepEqual(boxes.map(box => box.dataset.id).sort(), modules.map(entry => entry.id).sort());
+  const helpers = ['toggleButtonMap', 'datePickerMap', 'autoSender', 'timingSaver', 'ultimateAutoSender',
+    'twForgeAutoSender', 'autoScavenge', 'resBalancerMenu'];
+  const visible = new Set(modules.map(entry => entry.id).filter(id => !helpers.includes(id)));
+  assert.deepEqual(boxes.map(box => box.dataset.id).sort(), [...visible].sort());
+  assert.ok(boxes.every(box => box.labels.length === 1));
   const field = d.querySelector('#ds-setting-incWebhookURL');
   assert.equal(field.value, url);
   assert.equal(d.querySelector('#unexpected'), null);
@@ -93,11 +96,13 @@ test('settings isolate the page, list each screen and persist only overrides', a
     box.checked = modules.find(entry => entry.id === box.dataset.id).defaultEnabled;
   }
   d.querySelector('[data-id="tribeStats"]').click();
-  d.querySelector('[data-id="autoScavenge"]').click();
+  const mode = d.querySelector('#m_calcScavenge').closest('tr').querySelector('select');
+  mode.selectedIndex = 1;
+  mode.dispatchEvent(new w.Event('change'));
   d.querySelector('#ds-tools-save').click();
   await clock.tickAsync(10);
   assert.deepEqual(store.dsToolsUserSettings, { incWebhookURL: 'https://example.invalid/hook', other: 42 });
-  assert.deepEqual(store.dsToolsModulePrefsV2, { tribeStats: false, autoScavenge: true });
+  assert.deepEqual(store.dsToolsModulePrefsV2, { tribeStats: false, autoScavenge: true, twForgeAutoSender: false });
   const next = await boot(t, 'screen=info_ally', { store });
   assert.ok(!next.files.includes('modules/tribeStats.js'));
 });

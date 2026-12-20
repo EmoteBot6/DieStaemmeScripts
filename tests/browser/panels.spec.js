@@ -1,6 +1,6 @@
 const { test, expect } = require('./game');
 
-const ids = ['autoScavenge', 'calcMassScavenge', 'babaFarmer'];
+const ids = ['calcScavenge', 'autoScavenge', 'calcMassScavenge', 'babaFarmer'];
 const panels = ['#dsu-auto-toggle', '#ds-mass-scav-auto-box', '#dsu-baba-settings'];
 const single = 'scavenger.auto.js';
 const mass = 'autoRunner.js';
@@ -27,7 +27,7 @@ test('recruiting keeps unrestricted duration fields across reloads', async ({ pa
 });
 
 test('dev keeps both toggles in view on long pages', async ({ page, openGame }) => {
-  await openGame('screen=place&dstools_env=dev', ids.slice(0, 2));
+  await openGame('screen=place&dstools_env=dev', ids.slice(0, 3));
   await page.addStyleTag({ content: '#content_value { height: 3000px }' });
   await expect(page.locator('#ds-panel-container')).toHaveCSS('top', '120px');
   await expect(page.locator('#dsu-auto-toggle button')).toBeInViewport();
@@ -114,7 +114,7 @@ for (const mode of ['call', 'scavenge']) {
 }
 
 test('disabling the mass module leaves the regular toggle available', async ({ page, openGame }) => {
-  await openGame('screen=place', ['autoScavenge']);
+  await openGame('screen=place', ['calcScavenge', 'autoScavenge']);
   await expect(page.getByRole('button', { name: 'Auto Raubzug' })).toBeVisible();
   await expect(page.locator('#ds-mass-scav-auto-box')).toHaveCount(0);
 });

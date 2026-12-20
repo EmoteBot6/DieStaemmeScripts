@@ -10,8 +10,9 @@ const origin = 'https://de262.die-staemme.de';
 const manifest = manifests.prod;
 const scripts = [
   'ui/autoPanels.css',
+  'modules/tooltip.js', 'modules/mapTravelRange.js',
   'modules/autoRecruit.js', 'modules/farmAssistantAuto.js',
-  'config/manifest.prod.json', 'modules/scavenger.auto.js', 'modules/babaFarmer.js',
+  'config/manifest.prod.json', 'modules/scavenger.calc.js', 'modules/scavenger.auto.js', 'modules/babaFarmer.js',
   ...['massScavenger', 'constants', 'settings', 'massConfig', 'logic', 'ui', 'uiEvents', 'autoRunner', 'boot']
     .map(name => 'modules/massScavenge/' + name + '.js'),
   'modules/notification.js',
@@ -42,9 +43,12 @@ const test = base.extend({
       }
       if (req.resourceType() === 'document' && req.method() === 'GET' &&
           url.origin === origin && url.pathname === '/game.php') {
-        const body = url.searchParams.get('mode') === 'scavenge_mass'
-          ? massScreen([1, 2].map(village_id => ({ village_id, unit_counts_home: { spear: 50, light: 20 } })))
-          : '';
+        let body = '';
+        if (url.searchParams.get('mode') === 'scavenge_mass') {
+          body = massScreen([1, 2].map(village_id => ({ village_id, unit_counts_home: { spear: 50, light: 20 } })));
+        } else if (url.searchParams.get('screen') === 'map') {
+          body = '<div id="map_wrap"></div><div id="map_legend"></div>';
+        }
         return route.fulfill({
           contentType: 'text/html',
           body: '<!doctype html><body><table><tr id="menu_row"></tr></table><div id="content_value">' + body + '</div></body>',
