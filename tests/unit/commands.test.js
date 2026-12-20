@@ -69,7 +69,7 @@ const confirmation = [
   '<div class="village_anchor"><a href="?screen=overview">Village</a></div>',
 ].join('');
 
-async function confirmPage(t, { token = '', seconds = false, offset = 0, pending } = {}) {
+async function confirmPage(t, { token = '', seconds = false, offset = 0, pending, slowControls = false } = {}) {
   const ctx = game(t, rally + token, confirmation);
   const { w, d, $, clock, run, store } = ctx;
   const start = clock.now;
@@ -82,10 +82,15 @@ async function confirmPage(t, { token = '', seconds = false, offset = 0, pending
   if (pending) store.pending_arrival = pending(start);
   const clicks = [];
   d.querySelector('#troop_confirm_submit').onclick = () => clicks.push(clock.now - start);
+  if (slowControls) {
+    await clock.tickAsync(5);
+    run('modules/confirmEnhancer.js');
+    await clock.tickAsync(75);
+  }
   run('ui/toggleButton.js');
   run('ui/datePicker.js');
-  run('modules/confirmEnhancer.js');
-  await clock.tickAsync(10);
+  if (!slowControls) run('modules/confirmEnhancer.js');
+  await clock.tickAsync(slowControls ? 100 : 10);
   const toggle = d.querySelector('#autoSendToggle');
   assert.ok(toggle);
   // Drive the real picker, change handlers, countdown and confirmation UI.
@@ -98,6 +103,12 @@ async function confirmPage(t, { token = '', seconds = false, offset = 0, pending
   }
   return { ...ctx, clicks, toggle, schedule };
 }
+
+test('confirmation mounts both controls even if they arrive after the dialog', async t => {
+  const { d } = await confirmPage(t, { slowControls: true });
+  assert.equal(d.querySelectorAll('#ds-date-picker .ds-dp').length, 1);
+  assert.equal(d.querySelectorAll('#autoSendToggle').length, 1);
+});
 
 for (const state of ['seconds', 'milliseconds', 'cancel', 'blocked', 'late', 'manual', 'hidden', 'disabled', 'replaced']) {
   test('confirmation handles rescheduling and ' + state, async t => {

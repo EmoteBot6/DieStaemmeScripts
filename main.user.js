@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SpeckMichs Die Stämme Tool Collection
 // @namespace    https://github.com/EmoteBot6
-// @version      3.5.5
+// @version      3.6.0
 // @description  Erweitert die Die Stämme Erfahrung mit einigen Tools und Skripten
 // @author       SpeckMich
 // @connect      raw.githubusercontent.com
@@ -446,23 +446,97 @@
   window.DS_USER_SETTINGS = {}; // wird nach bootstrap() gefüllt
 
   async function savePrefs(p) {
-    try {
-      await GM.setValue(PREFS_KEY, p || {});
-    } catch {}
+    await GM.setValue(PREFS_KEY, p);
   }
 
-  async function isModuleEnabled(entry) {
-    const prefs = await GM.getValue(PREFS_KEY, {});
-    if (Object.prototype.hasOwnProperty.call(prefs, entry.id)) {
-      return prefs[entry.id] === true;
+  // A setting describes a feature. The manifest still routes each of its files
+  // to the right screen and supplies the defaults for legacy preferences.
+  const featureGroups = {
+    confirmEnhancerMap: {
+      screen: "commands",
+      includes: ["toggleButtonMap", "datePickerMap"],
+      modes: [
+        { label: "Bestätigungsfenster", scripts: [],
+          desc: "Wähle auf der Karte oder am Versammlungsplatz eine Ankunftszeit. Das Fenster zeigt laufende Befehle und einen Countdown. Den automatischen Versand kannst du pro Befehl einschalten." },
+        { label: "DS-Ultimate · Zeit übernehmen", scripts: ["timingSaver"],
+          desc: "Übernimmt beim Öffnen eines Befehls aus DS-Ultimate die Ankunftszeit ins Bestätigungsfenster. Du entscheidest über den Versand." },
+        { label: "Auto-Sender · Versandlinks", scripts: ["autoSender"],
+          desc: "Öffnet bei vorbereiteten Versandlinks die Bestätigung am Versammlungsplatz und sendet zum eingestellten Zeitpunkt." },
+        { label: "Auto-Sender · DS-Ultimate", scripts: ["autoSender", "timingSaver", "ultimateAutoSender"],
+          desc: "Öffnet fällige Befehle aus DS-Ultimate, übernimmt die Ankunftszeit und sendet sie über den Versammlungsplatz." },
+        { label: "Auto-Sender · TwForge", scripts: ["autoSender", "twForgeAutoSender"],
+          desc: "Öffnet fällige Befehle aus TwForge, übernimmt Einheiten und Ankunftszeit und sendet sie über den Versammlungsplatz." },
+        { label: "Auto-Sender · Beide Planer", scripts: ["autoSender", "timingSaver", "ultimateAutoSender", "twForgeAutoSender"],
+          desc: "Übernimmt fällige Befehle aus DS-Ultimate und TwForge und sendet sie über den Versammlungsplatz zur geplanten Zeit." },
+      ],
+    },
+    calcScavenge: {
+      modes: [
+        { label: "Nur Rechner", scripts: [],
+          desc: "Verteilt die ausgewählten Einheiten auf freie Raubzüge. Du startest die Raubzüge selbst." },
+        { label: "Rechner mit Auto-Raubzug", scripts: ["autoScavenge"],
+          desc: "Berechnet die Verteilung und startet freie Raubzüge automatisch. Die Automatik lässt sich am Versammlungsplatz ein- und ausschalten." },
+      ],
+    },
+    resBalancer: { includes: ["resBalancerMenu"] },
+  };
+
+  function featureScripts(feature) {
+    return [feature.id, ...feature.includes, ...(feature.mode?.scripts || [])];
+  }
+
+  function modeKey(mode) {
+    return mode.scripts.join("+");
+  }
+
+  function activeScripts(features) {
+    return new Set(features.filter(feature => feature.enabled).flatMap(featureScripts));
+  }
+
+  async function readFeatures() {
+    const [prefs, legacy] = await Promise.all([
+      GM.getValue(PREFS_KEY, {}), GM.getValue(LEGACY_PREFS_KEY, {}),
+    ]);
+    const entries = new Map();
+    for (const [screen, list] of Object.entries(window.__DS_FLAT_MODULES__)) {
+      for (const entry of list) {
+        if (!entries.has(entry.id)) entries.set(entry.id, { ...entry, screen });
+      }
     }
 
-    const legacy = await GM.getValue(LEGACY_PREFS_KEY, {});
-    if (Object.prototype.hasOwnProperty.call(legacy, entry.url)) {
-      return legacy[entry.url] !== false;
+    const enabled = id => {
+      const entry = entries.get(id);
+      if (!entry) return false;
+      if (Object.hasOwn(prefs, id)) return prefs[id] === true;
+      if (Object.hasOwn(legacy, entry.url)) return legacy[entry.url] !== false;
+      return entry.defaultEnabled;
+    };
+    const bundled = new Set();
+    for (const [id, group] of Object.entries(featureGroups)) {
+      if (!entries.has(id)) continue;
+      for (const member of group.includes || []) bundled.add(member);
+      for (const mode of group.modes || []) {
+        for (const member of mode.scripts) bundled.add(member);
+      }
     }
 
-    return entry.defaultEnabled === true;
+    const features = [];
+    for (const entry of entries.values()) {
+      if (bundled.has(entry.id)) continue;
+      const group = featureGroups[entry.id];
+      const modes = group?.modes || [];
+      // Choose the most specific complete mode. A planner on its own must
+      // never turn a previously disabled rally-point sender on.
+      const on = enabled(entry.id);
+      const remembered = window.DS_USER_SETTINGS.inactiveModes?.[entry.id];
+      const mode = (!on && modes.find(option => modeKey(option) === remembered)) ||
+        modes.findLast(option => option.scripts.every(enabled));
+      features.push({
+        ...entry, screen: group?.screen || entry.screen, enabled: on,
+        includes: group?.includes || [], modes, mode,
+      });
+    }
+    return { features, entries, legacy, prefs };
   }
 
   /** ---------------------------------------
@@ -574,122 +648,31 @@
   }
 
   async function resolveModuleUrls(ctx) {
-    const MODULES = window.modules || {};
-    const flat = window.__DS_FLAT_MODULES__;
-
-    // DS-Tools Settings Screen → keine Module laden
     if (isDsToolsSettingsScreen(ctx)) return [];
+    const modules = window.modules || {};
+    const { features } = await readFeatures();
+    const active = activeScripts(features);
+    let route = modules[ctx.screen];
 
-    async function filterAndExtract(screen, list) {
-      const normalized = toArray(list)
-        .map(normalizeModuleEntry)
-        .filter(Boolean);
-      const keep = [];
-      for (const entry of normalized) {
-        if (await isModuleEnabled(entry)) keep.push(entry.url);
-      }
-      return keep;
+    if (ctx.host.endsWith("ds-ultimate.de") &&
+        /^\/tools\/attackPlanner\/\d+\/edit\/[A-Za-z0-9_-]+/.test(ctx.path)) {
+      route = modules.attackPlannerEdit;
+    } else if (ctx.host.endsWith("twforge.net") &&
+               /^\/worlds\/[^/]+\/planner\/plans\/\d+/.test(ctx.path)) {
+      route = modules.attackPlannerTwForge;
+    } else if (ctx.screen === "market" && modules.market) {
+      const market = modules.market;
+      route = [...toArray(market.global), ...toArray(market[ctx.mode] || market.default)];
+    } else if (ctx.screen === "ally" && ctx.mode === "members") {
+      const stats = toArray(modules.info_ally).filter(entry => entry.id === "tribeStats");
+      route = [...toArray(modules.ally), ...stats];
     }
 
-    async function getGlobalUrls() {
-      return filterAndExtract("global", MODULES.global || []);
-    }
-
-    // 1) DS-Ultimate planner edit page
-    if (
-      ctx.host.endsWith("ds-ultimate.de") &&
-      /^\/tools\/attackPlanner\/\d+\/edit\/[A-Za-z0-9_-]+/.test(ctx.path)
-    ) {
-      return [
-        ...(await filterAndExtract(
-          "attackPlannerEdit",
-          MODULES.attackPlannerEdit
-        )),
-        ...(await getGlobalUrls()),
-      ];
-    }
-
-    // 1b) TwForge planner plan page
-    if (
-      ctx.host.endsWith("twforge.net") &&
-      /^\/worlds\/[^/]+\/planner\/plans\/\d+/.test(ctx.path)
-    ) {
-      const twfEntries = toArray(MODULES.attackPlannerTwForge)
-        .map(normalizeModuleEntry)
-        .filter(Boolean);
-      const twfUrls = [];
-      for (const entry of twfEntries) {
-        // Always load this module on TwForge planner pages, even if an old pref disabled it.
-        if (entry.id === "twForgeAutoSender") {
-          twfUrls.push(entry.url);
-          continue;
-        }
-        if (await isModuleEnabled(entry)) twfUrls.push(entry.url);
-      }
-
-      return [
-        ...twfUrls,
-        ...(await getGlobalUrls()),
-      ];
-    }
-
-    // 2) Market
-    if (ctx.screen === "market" && MODULES.market) {
-      const urls = [];
-
-      if (MODULES.market.global) {
-        urls.push(...toArray(MODULES.market.global));
-      }
-
-      const key = ctx.mode && MODULES.market[ctx.mode] ? ctx.mode : "default";
-
-      urls.push(...toArray(MODULES.market[key]));
-
-      return [
-        ...(await filterAndExtract("market", urls)),
-        ...(await getGlobalUrls()),
-      ];
-    }
-
-    // 3) Place
-    if (ctx.screen === "place") {
-      const urls = toArray(MODULES.place);
-      const scoped =
-        ctx.mode !== "call"
-          ? urls.filter((u) => {
-              const s = typeof u === "string" ? u : u?.url;
-              return !/\/massSupporter\.js(\?|$)/.test(s || "");
-            })
-          : urls;
-
-      return [
-        ...(await filterAndExtract("place", scoped)),
-        ...(await getGlobalUrls()),
-      ];
-    }
-
-    // 4) Main
-    if (ctx.screen === "main") {
-      return [
-        ...(await filterAndExtract("main", MODULES.main)),
-        ...(await getGlobalUrls()),
-      ];
-    }
-
-    // Both tribe views share a single settings entry.
-    if (ctx.screen === "ally" && ctx.mode === "members") {
-      const stats = toArray(MODULES.info_ally).filter(entry => entry.id === "tribeStats");
-      return [
-        ...(await filterAndExtract("ally", [...toArray(MODULES.ally), ...stats])),
-        ...(await getGlobalUrls()),
-      ];
-    }
-
-    // 5) Fallback (alle anderen Screens: info_player, report, snob, overview_villages, map, etc.)
-    return [
-      ...(await filterAndExtract(ctx.screen, MODULES[ctx.screen])),
-      ...(await getGlobalUrls()),
-    ];
+    return [...toArray(route), ...toArray(modules.global)]
+      .map(normalizeModuleEntry)
+      .filter(entry => entry && active.has(entry.id))
+      .filter(entry => entry.id !== "massSupporter" || ctx.mode === "call")
+      .map(entry => entry.url);
   }
 
   /** ---------------------------------------
@@ -1003,7 +986,7 @@
     // Route: if DS-Tools screen, render and stop
     const ctx = getContext();
     if (isDsToolsSettingsScreen(ctx)) {
-      await renderSettingsPage(modules, assetsBase);
+      await renderSettingsPage();
       return; // do NOT proceed to module loading
     }
 
@@ -1014,7 +997,7 @@
     window.loadModules = async function loadModules() {
       const moduleUrls = await resolveModuleUrls(getContext()); // await (changed)
       if (!moduleUrls.length) return;
-      const panelModule = /\/(scavenger\.auto|massScavenger|autoRecruit|farmAssistantAuto|babaFarmer)\.js(?:\?|$)/;
+      const panelModule = /\/(scavenger\.auto|massScavenger|autoRecruit|farmAssistantAuto|babaFarmer|mapTravelRange)\.js(?:\?|$)/;
       if (moduleUrls.some(url => panelModule.test(url)) && !document.getElementById("ds-auto-styles")) {
         try {
           const style = document.createElement("style");
@@ -1040,169 +1023,172 @@
     location.assign(u.toString());
   }
 
-  async function renderSettingsPage(mods, assetsBase) {
+  const screenNames = {
+    global: "Allgemein", commands: "Befehle und Angriffspläne", place: "Versammlungsplatz",
+    map: "Karte", overview_villages: "Dorfübersicht", am_farm: "Farm-Assistent",
+    train: "Rekrutierung", main: "Hauptgebäude", market: "Markt", report: "Berichte",
+    info_village: "Dorfinformationen", info_player: "Spielerprofil", info_ally: "Stammesprofil",
+  };
+
+  async function renderSettingsPage() {
+    const { features, entries, legacy, prefs } = await readFeatures();
     const container = document.querySelector("#content_value") || document.body;
-    container.innerHTML = "";
-
-    const flat = window.__DS_FLAT_MODULES__;
-    // build id → entry map (settings only)
-    window.__DS_ENTRY_BY_ID__ = {};
-    for (const list of Object.values(flat)) {
-      for (const entry of list) {
-        window.__DS_ENTRY_BY_ID__[entry.id] = entry;
-      }
-    }
-
     const wrap = document.createElement("div");
+    wrap.id = "ds-tools-settings";
     wrap.innerHTML = `
-      <h2 class="vis" style="padding:8px 10px;margin-bottom:8px;">DS-Tools — Module verwalten</h2>
-      <div class="vis" style="margin-bottom:15px;padding:10px;">
-    <h3 style="margin-top:0;margin-bottom:8px;">Benutzer-Einstellungen</h3>
-
-    <table class="vis" width="100%">
-        <tr>
-            <td style="width:220px;font-weight:bold;">Inc DC Webhook URL:</td>
-            <td>
-                <input id="ds-setting-incWebhookURL"
-                       type="text"
-                       class="vis input"
-                       style="width:100%;">
-            </td>
-        </tr>
-    </table>
-</div>
-
-      <table class="vis" width="100%" id="ds-tools-table">
-        <tbody id="ds-tools-rows"></tbody>
-      </table>
-      <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
-<button class="btn" id="ds-tools-save" type="button">Speichern</button>
-<button class="btn" id="ds-tools-enable-all" type="button">Alle aktivieren</button>
-<button class="btn" id="ds-tools-disable-all" type="button">Alle deaktivieren</button>
-
-        <span id="ds-tools-status" class="grey" style="margin-left:8px;"></span>
+      <style>
+        #ds-tools-settings { --border: #c9ab7b; color: #382407; }
+        #ds-tools-settings h2 { margin: 0 0 6px; }
+        #ds-tools-settings .ds-intro { margin: 0 0 14px; }
+        #ds-tools-table { width: 100%; border-spacing: 0 2px; }
+        #ds-tools-table th { text-align: left; padding: 6px 9px; font-size: 14px; background-color: #dfc28e; }
+        #ds-tools-table td { vertical-align: top; padding: 8px; background-color: #faf1dc; }
+        #ds-tools-table td:first-child { width: 1%; }
+        #ds-tools-table input { margin: 2px 0 0 2px; cursor: pointer; }
+        #ds-tools-table label { cursor: pointer; font-weight: bold; }
+        #ds-tools-table select { margin: 7px 0 1px; max-width: 100%; padding: 3px; }
+        #ds-tools-table .ds-description { margin-top: 4px; line-height: 1.4; color: #504333; }
+        #ds-tools-table .ds-badge { margin-left: 8px; padding: 1px 6px; border-radius: 4px; color: white; font-size: 11px; background: #28603b; }
+        #ds-tools-table .ds-badge[data-risk="illegal"] { background: #932d24; }
+        #ds-tools-table details { color: #62513a; font-size: 11px; }
+        #ds-tools-table details:not([open]) { float: right; margin-left: 8px; }
+        #ds-tools-table details[open] { margin-bottom: 6px; }
+        #ds-tools-table summary { cursor: pointer; width: fit-content; }
+        #ds-tools-table code { display: block; white-space: pre-line; overflow-wrap: anywhere; }
+        #ds-webhook { margin-top: 8px; }
+        #ds-setting-incWebhookURL { width: 100%; max-width: 460px; box-sizing: border-box; }
+        #ds-tools-settings .ds-actions {
+          position: sticky; bottom: 4px; z-index: 1; display: flex; align-items: center;
+          flex-wrap: wrap; gap: 8px; padding: 9px; background: #f4e4bc; border: 1px solid var(--border);
+        }
+        #ds-tools-save { margin-right: auto; }
+      </style>
+      <h2>DS-Tools · Module verwalten</h2>
+      <p class="ds-intro">Aktiviere die gewünschten Funktionen und wähle bei Bedarf einen Modus. DS-Tools lädt alle benötigten Bestandteile gemeinsam.</p>
+      <table class="vis" id="ds-tools-table"><tbody id="ds-tools-rows"></tbody></table>
+      <div class="ds-actions">
+        <button class="btn" id="ds-tools-save" type="button">Speichern</button>
+        <span id="ds-tools-status" role="status"></span>
+        <button class="btn" id="ds-tools-enable-all" type="button">Alle aktivieren</button>
+        <button class="btn" id="ds-tools-disable-all" type="button">Alle deaktivieren</button>
       </div>
     `;
-    wrap.querySelector("#ds-setting-incWebhookURL").value =
-      window.DS_USER_SETTINGS.incWebhookURL || "";
-    container.appendChild(wrap);
-
     const tbody = wrap.querySelector("#ds-tools-rows");
-
-    // Build rows grouped by screen
-    const prefs = await GM.getValue(PREFS_KEY, {});
-    const legacy = await GM.getValue(LEGACY_PREFS_KEY, {});
-
-    const rows = [];
-    for (const screen of Object.keys(flat).sort()) {
-      rows.push(
-        `<tr><th colspan="3" style="text-align:left;background:#f4f4f4">${screen}</th></tr>`
-      );
-      for (const entry of flat[screen]) {
-        const enabled = await isModuleEnabled(entry);
-
-        const isIllegal = entry.compliance === "illegal";
-        const badgeBg = isIllegal ? "#7f1d1d" : "#14532d"; // dark red / dark green
-        const badgeTx = "#fff";
-        const rowBg = isIllegal ? "rgba(127,29,29,.08)" : "rgba(20,83,45,.08)";
-
-        const idAttr = "m_" + entry.id.replace(/[^a-z0-9_:-]/gi, "_");
-
-        rows.push(`
-  <tr style="background:${rowBg}">
-    <td style="width:1%;white-space:nowrap;vertical-align:top;">
-      <input type="checkbox" id="${idAttr}" data-id="${entry.id}" ${
-          enabled ? "checked" : ""
-        }>
-    </td>
-    <td style="vertical-align:top;">
-      <label for="${idAttr}" style="font-weight:600">${entry.title}</label>
-      <span style="margin-left:6px;padding:2px 6px;border-radius:999px;background:${badgeBg};color:${badgeTx};font-size:10px;vertical-align:middle;">
-        ${isIllegal ? "illegal" : "legal"}
-      </span>
-      ${
-        entry.desc
-          ? `<div class="grey" style="font-size:11px;margin-top:2px">${entry.desc}</div>`
-          : ""
-      }
-    </td>
-    <td style="width:1%;white-space:nowrap;vertical-align:top;">
-      <a href="#" data-toggle-url="${idAttr}" style="font-size:11px">Details</a>
-      <div id="${idAttr}_url" class="hidden" style="display:none;font-size:11px;color:#888;margin-top:2px"><code>${entry.url.replace(
-          /\?.*$/,
-          ""
-        )}</code></div>
-    </td>
-  </tr>
-`);
-      }
-    }
-    tbody.innerHTML = rows.join("");
-
-    // tiny toggle for "Details"
-    tbody.addEventListener("click", (e) => {
-      const a = e.target.closest("a[data-toggle-url]");
-      if (!a) return;
-      e.preventDefault();
-      const id = a.getAttribute("data-toggle-url");
-      const box = document.getElementById(id + "_url");
-      if (box)
-        box.style.display = box.style.display === "none" ? "block" : "none";
-    });
-
-    function collectPrefsFromUI() {
-      const next = {};
-      tbody
-        .querySelectorAll('input[type="checkbox"][data-id]')
-        .forEach((cb) => {
-          const id = cb.getAttribute("data-id");
-          const entry = window.__DS_ENTRY_BY_ID__[id];
-          if (!entry) return;
-
-          if (cb.checked !== entry.defaultEnabled) {
-            next[id] = cb.checked;
-          }
-        });
-      return next;
-    }
-
     const status = wrap.querySelector("#ds-tools-status");
-    wrap
-      .querySelector("#ds-tools-save")
-      .addEventListener("click", async (e) => {
-        e.preventDefault();
+    const controls = [];
+    const screens = new Set([...Object.keys(screenNames), ...features.map(feature => feature.screen)]);
 
-        const next = collectPrefsFromUI();
+    for (const screen of screens) {
+      const group = features.filter(feature => feature.screen === screen);
+      if (!group.length) continue;
+      const heading = document.createElement("th");
+      heading.colSpan = 2;
+      heading.textContent = screenNames[screen] || screen;
+      tbody.insertRow().append(heading);
+      for (const feature of group) {
+        const row = tbody.insertRow();
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.id = "m_" + feature.id;
+        checkbox.dataset.id = feature.id;
+        checkbox.checked = feature.enabled;
+        row.insertCell().append(checkbox);
+        const cell = row.insertCell();
+        cell.innerHTML = `
+          <details><summary>Details</summary><code></code></details>
+          <label></label><span class="ds-badge"></span>
+          <div class="ds-description"></div>
+        `;
+        const label = cell.querySelector("label");
+        label.htmlFor = checkbox.id;
+        label.textContent = feature.title;
+        const description = cell.querySelector(".ds-description");
+        description.id = checkbox.id + "_description";
+        checkbox.setAttribute("aria-describedby", description.id);
+        const badge = cell.querySelector(".ds-badge");
+        const files = cell.querySelector("code");
+        let select;
+        if (feature.modes.length) {
+          select = document.createElement("select");
+          select.setAttribute("aria-label", "Modus für " + feature.title);
+          select.setAttribute("aria-describedby", description.id);
+          for (const mode of feature.modes) select.add(new Option(mode.label));
+          select.selectedIndex = feature.modes.indexOf(feature.mode);
+          description.before(document.createElement("br"), select);
+          select.addEventListener("change", update);
+        }
+        if (feature.id === "incReminder") {
+          const field = document.createElement("div");
+          field.id = "ds-webhook";
+          field.innerHTML = `<label for="ds-setting-incWebhookURL">Discord-Webhook-URL</label><br>
+            <input id="ds-setting-incWebhookURL" type="text" class="input" autocomplete="off">
+            <div class="ds-description">Eine eingetragene URL erhält auch Meldungen zum Bot-Schutz, selbst wenn Angriffsmeldungen deaktiviert sind.</div>`;
+          field.querySelector("input").value = window.DS_USER_SETTINGS.incWebhookURL || "";
+          description.after(field);
+        }
 
-        const nextUserSettings = {
-          ...window.DS_USER_SETTINGS,
-          incWebhookURL: document
-            .getElementById("ds-setting-incWebhookURL")
-            .value.trim(),
-        };
-        await saveUserSettings(nextUserSettings);
-        window.DS_USER_SETTINGS = nextUserSettings;
+        function update() {
+          feature.enabled = checkbox.checked;
+          if (select) {
+            select.disabled = !feature.enabled;
+            feature.mode = feature.modes[select.selectedIndex];
+          }
+          const included = featureScripts(feature).map(id => entries.get(id)).filter(Boolean);
+          const risk = included.some(entry => entry.compliance === "illegal") ? "illegal" : "legal";
+          badge.dataset.risk = risk;
+          badge.textContent = risk;
+          description.textContent = feature.mode?.desc || feature.desc;
+          files.textContent = included.map(entry => entry.url.split("?")[0]).join("\n");
+        }
+        checkbox.addEventListener("change", update);
+        controls.push({ checkbox, update });
+        update();
+      }
+    }
+    container.replaceChildren(wrap);
 
+    function setAll(enabled) {
+      for (const { checkbox, update } of controls) {
+        checkbox.checked = enabled;
+        update();
+      }
+      status.textContent = enabled ? "Alle aktiviert (noch nicht gespeichert)" : "Alle deaktiviert (noch nicht gespeichert)";
+    }
+    wrap.querySelector("#ds-tools-enable-all").onclick = () => setAll(true);
+    wrap.querySelector("#ds-tools-disable-all").onclick = () => setAll(false);
+    wrap.querySelector("#ds-tools-save").onclick = async () => {
+      for (const { update } of controls) update();
+      const active = activeScripts(features);
+      const next = { ...prefs };
+      for (const entry of entries.values()) {
+        const fallback = Object.hasOwn(legacy, entry.url) ? legacy[entry.url] !== false : entry.defaultEnabled;
+        if (active.has(entry.id) === fallback) delete next[entry.id];
+        else next[entry.id] = active.has(entry.id);
+      }
+      // Remember the selected mode separately while every script in a group is off.
+      const userSettings = { ...window.DS_USER_SETTINGS };
+      const inactiveModes = { ...userSettings.inactiveModes };
+      for (const feature of features) {
+        if (!feature.mode) continue;
+        if (feature.enabled || !feature.mode.scripts.length) delete inactiveModes[feature.id];
+        else inactiveModes[feature.id] = modeKey(feature.mode);
+      }
+      if (Object.keys(inactiveModes).length) userSettings.inactiveModes = inactiveModes;
+      else delete userSettings.inactiveModes;
+      const webhook = wrap.querySelector("#ds-setting-incWebhookURL");
+      if (webhook) userSettings.incWebhookURL = webhook.value.trim();
+      try {
+        await saveUserSettings(userSettings);
         await savePrefs(next);
-        status.textContent = "Gespeichert. Lade Seite neu …";
-
-        reloadWithCacheBust();
-      });
-
-    wrap.querySelector("#ds-tools-enable-all").addEventListener("click", () => {
-      tbody
-        .querySelectorAll('input[type="checkbox"]')
-        .forEach((cb) => (cb.checked = true));
-      status.textContent = "Alle aktiviert (noch nicht gespeichert)";
-    });
-    wrap
-      .querySelector("#ds-tools-disable-all")
-      .addEventListener("click", () => {
-        tbody
-          .querySelectorAll('input[type="checkbox"]')
-          .forEach((cb) => (cb.checked = false));
-        status.textContent = "Alle deaktiviert (noch nicht gespeichert)";
-      });
+        window.DS_USER_SETTINGS = userSettings;
+      } catch (error) {
+        log.warn("Speichern fehlgeschlagen", error);
+        status.textContent = "Speichern fehlgeschlagen. Bitte erneut versuchen.";
+        return;
+      }
+      status.textContent = "Gespeichert. Lade Seite neu …";
+      reloadWithCacheBust();
+    };
   }
 
   // Start (gated by BotGuard)

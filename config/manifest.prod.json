@@ -6,32 +6,32 @@
       {
         "url": "modules/incReminder.js",
         "id": "incReminder",
-        "title": "Discord: Inc-Reminder",
-        "desc": "Sendet Discord-Nachricht bei neuen Angriffen. Vorraussetzung ist eine eingetragene Discord-Webhook-URL, siehe ganz oben.",
+        "title": "Discord bei neuen Angriffen benachrichtigen",
+        "desc": "Sendet eine Nachricht an den angegebenen Discord-Webhook, wenn die Zahl eingehender Angriffe steigt.",
         "defaultEnabled": false,
         "compliance": "legal"
       },
       {
         "url": "modules/baseUI.js",
         "id": "baseUI",
-        "title": "Global: Visuelle Anpassungen",
-        "desc": "Acc Name statt Rangliste & Co",
+        "title": "Spielername und Welt anzeigen",
+        "desc": "Ersetzt „Rangliste“ in der oberen Menüleiste durch deinen Spielernamen und deine Welt.",
         "defaultEnabled": true,
         "compliance": "legal"
       },
       {
         "url": "modules/incOrganizer.js",
         "id": "incOrganizer",
-        "title": "Global: Angriffe umbenennen und farblich markieren",
-        "desc": "Angriffe können über Buttons markiert werden.",
+        "title": "Angriffe markieren",
+        "desc": "Benenne eingehende Angriffe per Klick um und markiere sie farbig.",
         "defaultEnabled": true,
         "compliance": "legal"
       },
       {
         "url": "modules/notification.js",
         "id": "notification",
-        "title": "Global: Benachrichtigungen über Änderungen an der Collection",
-        "desc": "PopUp, welches nach Updates über wichtige Dinge informiert.",
+        "title": "Neuigkeiten zu DS-Tools",
+        "desc": "Zeigt nach wichtigen Updates einmalig an, was sich geändert hat.",
         "defaultEnabled": true,
         "compliance": "legal"
       }
@@ -40,8 +40,8 @@
       {
         "url": "modules/farmAssistantAuto.js",
         "id": "farmAssistantAuto",
-        "title": "Farm-Assistent: Auto Farmer",
-        "desc": "Farmt mit Vorlage A oder B. Zeitspannen und maximale Entfernung sind optional.",
+        "title": "Automatisch farmen",
+        "desc": "Nutzt Vorlage A oder B. Du kannst Zeitabstände und die maximale Entfernung festlegen.",
         "defaultEnabled": false,
         "compliance": "illegal"
       }
@@ -66,8 +66,8 @@
       {
         "url": "modules/confirmEnhancer.js",
         "id": "confirmEnhancerMap",
-        "title": "Versammlungsplatz: Confirm Enhancer",
-        "desc": "Zeigt Angriffe in dem finalen Absende-Fenster. Vereinfacht das setzen von Angriffen an bestehende Angriffe von Stammesmitgliedern.",
+        "title": "Befehlsplanung und Auto-Sender",
+        "desc": "Ergänzt das Bestätigungsfenster auf der Karte und am Versammlungsplatz um die Ankunftszeit, einen Countdown und den Versandschalter.",
         "defaultEnabled": true,
         "compliance": "legal"
       },
@@ -82,16 +82,16 @@
       {
         "url": "modules/massSupporter.js",
         "id": "massSupporter",
-        "title": "Versammlungsplatz: Massen-Unterstützung",
-        "desc": "Viele Dörfer schnell unterstützen.",
+        "title": "Massenunterstützung",
+        "desc": "Verteile Unterstützung auf mehrere Dörfer.",
         "defaultEnabled": true,
         "compliance": "legal"
       },
       {
         "url": "modules/scavenger.calc.js",
         "id": "calcScavenge",
-        "title": "Versammlungsplatz: Raubzug-Rechner",
-        "desc": "Berechner für Raubzug-Optimierung.",
+        "title": "Raubzüge für ein Dorf",
+        "desc": "Verteilt verfügbare Einheiten auf die gewählten Raubzüge.",
         "defaultEnabled": true,
         "compliance": "legal"
       },
@@ -106,24 +106,24 @@
       {
         "url": "modules/massScavenge/massScavenger.js",
         "id": "calcMassScavenge",
-        "title": "Versammlungsplatz: Massen-Raubzug-Rechner",
-        "desc": "Verteilt verfügbare Einheiten auf Raubzüge mit mindestens 10 Bauernhofplätzen.",
+        "title": "Massenraubzüge",
+        "desc": "Verteilt Einheiten aus mehreren Dörfern auf Raubzüge ab 10 Bauernhofplätzen. Die Automatik schaltest du am Versammlungsplatz ein oder aus.",
         "defaultEnabled": true,
         "compliance": "illegal"
       },
       {
         "url": "modules/babaFarmer.js",
         "id": "babaFarmer",
-        "title": "Versammlungsplatz: Barbarendorf-Farmer",
-        "desc": "Automatisches Farmen von Barbarendörfern.",
+        "title": "Barbarendörfer farmen",
+        "desc": "Greift Barbarendörfer automatisch mit den gewählten Einheiten im eingestellten Umkreis an.",
         "defaultEnabled": false,
         "compliance": "illegal"
       },
       {
         "url": "modules/massSupportFilter.js",
         "id": "massSupportFilter",
-        "title": "Versammlungsplatz: Filter für Massensupport",
-        "desc": "In der Massensupport-Übersicht werden einige Filter hinzugefügt.",
+        "title": "Unterstützung nach Ankunftszeit filtern",
+        "desc": "Zeigt in der Massenunterstützung nur Truppen, die im gewählten Zeitraum eintreffen können.",
         "defaultEnabled": true,
         "compliance": "legal"
       }
@@ -132,8 +132,8 @@
       {
         "url": "modules/autoRecruit.js",
         "id": "autoRecruit",
-        "title": "Rekrutierung: Automatisierte Rekrutierung",
-        "desc": "Rekrutiert über die Massen-Rekrutierung. Bei ausgeschalteter Rekrutierung kannst du Mengen pro Dorf speichern oder löschen.",
+        "title": "Automatisch rekrutieren",
+        "desc": "Rekrutiert Einheiten über die Massenrekrutierung. Bei ausgeschalteter Automatik kannst du Mengen pro Dorf speichern oder löschen.",
         "defaultEnabled": false,
         "compliance": "illegal"
       }
@@ -158,48 +158,56 @@
       {
         "url": "modules/confirmEnhancer.js",
         "id": "confirmEnhancerMap",
-        "title": "Karte: Confirm Enhancer",
-        "desc": "Zeigt Angriffe in dem finalen Absende-Fenster. Vereinfacht das setzen von Angriffen an bestehende Angriffe von Stammesmitgliedern.",
+        "title": "Befehlsplanung und Auto-Sender",
+        "desc": "Ergänzt das Bestätigungsfenster auf der Karte und am Versammlungsplatz um die Ankunftszeit, einen Countdown und den Versandschalter.",
         "defaultEnabled": true,
         "compliance": "legal"
       },
       {
         "url": "modules/lineMap.js",
         "id": "lineMap",
-        "title": "Karte: Linien-Tool",
-        "desc": "Zeichnet Verbindungen/Markierungen auf der Karte. Dieses Modul deaktivieren, solltest du ein anderen User-Skript für deine Korridor-Karten benutzen",
+        "title": "Linien und Markierungen",
+        "desc": "Mit L zeichnest du Linien und beschriftest die Karte. Deaktiviere das Modul, wenn du ein anderes Skript für Korridorkarten nutzt.",
         "defaultEnabled": false,
         "compliance": "legal"
       },
       {
         "url": "modules/tooltip.js",
         "id": "tooltip",
-        "title": "Karte: Tooltips",
-        "desc": "Zeigt unter der Karte ein kleines Tooltip mit den Tastenkürzeln für die einzelnen Karten-Module an.",
+        "title": "Tastenkürzel unter der Karte",
+        "desc": "Zeigt unter der Karte die Tasten für die Kartenwerkzeuge an.",
         "defaultEnabled": true,
         "compliance": "legal"
       },
       {
         "url": "modules/pickVillages.js",
         "id": "pickVillages",
-        "title": "Karte: Dörfer wählen und Koordinaten kopieren",
-        "desc": "Schnellauswahl von Zieldörfern direkt auf der Karte. Rechts erscheint ein Element, in welchem auch alle Dörfer eines Spielers gewählt werden können.",
+        "title": "Dörfer auswählen und Koordinaten kopieren",
+        "desc": "Wähle mit B einzelne Dörfer oder alle Dörfer eines Spielers aus und kopiere ihre Koordinaten.",
         "defaultEnabled": true,
         "compliance": "legal"
       },
       {
         "url": "modules/mapHoverHelper.js",
         "id": "mapHoverHelper",
-        "title": "Karte: Erweiterte Hover-Infos",
-        "desc": "Beim Hover über ein Dorf werden zusätzliche Informationen aus dem letzten Bericht angezeigt.",
+        "title": "Letzten Spähbericht anzeigen",
+        "desc": "Zeigt Informationen aus dem letzten Spähbericht, wenn du mit der Maus über ein Dorf fährst.",
         "defaultEnabled": false,
         "compliance": "legal"
       },
       {
         "url": "modules/mapDistanceCalculator.js",
         "id": "mapDistanceCalculator",
-        "title": "Karte: Laufzeiten zwischen Dörfern berechnen",
-        "desc": "Modul zur Berechnung der Laufzeit auf der Karte",
+        "title": "Laufzeiten zwischen zwei Dörfern",
+        "desc": "Drücke X und wähle zwei Dörfer. Eine Tabelle zeigt die Laufzeit je Einheit.",
+        "defaultEnabled": true,
+        "compliance": "legal"
+      },
+      {
+        "url": "modules/mapTravelRange.js",
+        "id": "mapTravelRange",
+        "title": "Reichweite von Einheiten",
+        "desc": "Drücke F und wähle Laufzeit und Einheiten. Farbige Linien zeigen die vom aktuellen Dorf aus erreichbaren Felder.",
         "defaultEnabled": true,
         "compliance": "legal"
       }
@@ -208,16 +216,16 @@
       {
         "url": "modules/overviewCombined.js",
         "id": "overviewCombined",
-        "title": "Übersicht: Kombiniert",
-        "desc": "Allgemein mehr Informationen in der Dorfübersicht. Mehr Spalten, Filter & Komfortfunktionen.",
+        "title": "Summen in der Dorfübersicht",
+        "desc": "Ergänzt die kombinierte Übersicht und die Produktionsübersicht um Summen.",
         "defaultEnabled": true,
         "compliance": "legal"
       },
       {
         "url": "modules/incRenamer.js",
         "id": "incRenamer",
-        "title": "Übersicht-Eintreffend: Inc-Renamer",
-        "desc": "Benennt automatisch Incs um. Hierfür muss einfach nur Übersicht->Eintreffend geöffnet sein.",
+        "title": "Eingehende Angriffe automatisch umbenennen",
+        "desc": "Benennt neue Angriffe automatisch um, solange die Übersicht „Eintreffend“ geöffnet ist.",
         "defaultEnabled": true,
         "compliance": "illegal"
       }
@@ -227,7 +235,7 @@
         "url": "modules/resBalancer.js",
         "id": "resBalancer",
         "title": "Ressourcen-Balancer",
-        "desc": "Gleicht Lagerstände zwischen Dörfern aus.",
+        "desc": "Fügt den Menüpunkt im Markt hinzu und berechnet Transporte, um die Lagerstände deiner Dörfer auszugleichen.",
         "defaultEnabled": true,
         "compliance": "legal"
       },
@@ -242,8 +250,8 @@
       "call": {
         "url": "modules/addUpRessources.js",
         "id": "addUpRessources",
-        "title": "Rohstoffe aufaddieren",
-        "desc": "Rohstoffe vor dem anfordern aufaddieren.",
+        "title": "Rohstoffe zusammenrechnen",
+        "desc": "Zeigt die Summe der ausgewählten Rohstoffe vor dem Anfordern an.",
         "defaultEnabled": true,
         "compliance": "legal"
       }
@@ -279,8 +287,8 @@
     "info_player": {
       "url": "modules/playerInfoTools.js",
       "id": "playerInfoTools",
-      "title": "Spieler-Übersicht: Dörfer kopieren",
-      "desc": "Auf der Übersichtsseite eines Spielers die Koordinaten aller Dörfer kopieren.",
+        "title": "Dorfkoordinaten kopieren",
+        "desc": "Kopiere die Koordinaten aller Dörfer eines Spielers aus seinem Profil.",
       "defaultEnabled": true,
       "compliance": "legal"
     },
@@ -288,16 +296,16 @@
       {
         "url": "modules/singleVillageSnipe.js",
         "id": "singleVillageSnipe",
-        "title": "Dorf-Info: Snipe-Tool",
-        "desc": "Schnelles Snipen direkt von der Dorfinfoseite. Das reguläre Single-Village-Snipe als Button.",
+        "title": "Unterstützung timen",
+        "desc": "Öffnet das Snipe-Tool direkt in den Dorfinformationen, um Unterstützung auf einen bestimmten Zeitpunkt zu planen.",
         "defaultEnabled": true,
         "compliance": "legal"
       },
       {
         "url": "modules/ressourceSenderSingle.js",
         "id": "ressourceSenderSingle",
-        "title": "Dorf-Info: Ressourcen senden",
-        "desc": "Ressourcen an ein einzelnes Dorf senden.",
+        "title": "Rohstoffe an ein Dorf senden",
+        "desc": "Plane Rohstofflieferungen an das angezeigte Dorf direkt in den Dorfinformationen.",
         "defaultEnabled": true,
         "compliance": "legal"
       }
@@ -305,16 +313,16 @@
     "info_ally": {
       "url": "modules/tribeStats.js",
       "id": "tribeStats",
-      "title": "Stammes-Übersicht: Statistiken",
-      "desc": "Berechnet Kennzahlen auf Stammesprofilen und in der Mitgliederliste des eigenen Stammes.",
+        "title": "Stammesstatistiken",
+        "desc": "Berechnet Kennzahlen für Stammesprofile und die Mitgliederliste deines eigenen Stammes.",
       "defaultEnabled": true,
       "compliance": "legal"
     },
     "report": {
       "url": "modules/reportInfo.js",
       "id": "reportInfo",
-      "title": "Berichte: Zusätzliche Infos",
-      "desc": "Erweiterte Anzeigen im Bericht",
+        "title": "Berichte erweitern",
+        "desc": "Ergänzt Berichte um Bashpunkte, Verluste und zusätzliche Informationen aus Spähberichten.",
       "defaultEnabled": false,
       "compliance": "legal"
     },
@@ -322,16 +330,16 @@
       {
         "url": "modules/buildHelper.js",
         "id": "buildHelper",
-        "title": "Hauptgebäude: Tipps und Extra-Infos",
-        "desc": "Zusätzlich Infos beim Ausbau von Gebäuden. Besonders nützlich für das Early-Game. Zeigt Smarte Hilfen beim Ausbau der Gebäude.",
+        "title": "Ausbauhilfen",
+        "desc": "Zeigt beim Gebäudeausbau zusätzliche Informationen und Tipps für die frühe Spielphase.",
         "defaultEnabled": true,
         "compliance": "legal"
       },
       {
         "url": "modules/buildQueue.js",
         "id": "buildQueue",
-        "title": "Hauptgebäude: Ausbau-Bot",
-        "desc": "Baut nach benennbaren Vorlagen. Mit Umschalt + Doppelklick auf ein Gebäude fügst du alle Stufen bis zur Zielstufe hinzu.",
+        "title": "Automatisch ausbauen",
+        "desc": "Baut nach benannten Vorlagen. Mit Umschalt und Doppelklick auf ein Gebäude fügst du alle Stufen bis zur Zielstufe hinzu.",
         "defaultEnabled": false,
         "compliance": "illegal"
       }

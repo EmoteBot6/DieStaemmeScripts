@@ -53,7 +53,7 @@ test('mass runner enables only planned slots and batches equal squads across vil
 });
 
 test('apply works with restored markup even when clicks never reach document', async ({ page, openGame }) => {
-  await openGame('screen=place&mode=scavenge_mass', ['calcMassScavenge', 'autoScavenge']);
+  await openGame('screen=place&mode=scavenge_mass', ['calcMassScavenge', 'calcScavenge', 'autoScavenge']);
   const apply = page.locator('.ds-mass-apply-all');
   await expect(apply).toBeVisible();
   await page.evaluate(() => {
@@ -72,7 +72,7 @@ test('apply works with restored markup even when clicks never reach document', a
 });
 
 test('apply replaces off-page overrides and keeps later draft changes separate', async ({ page, openGame }) => {
-  await openGame('screen=place&mode=scavenge_mass', ['calcMassScavenge', 'autoScavenge']);
+  await openGame('screen=place&mode=scavenge_mass', ['calcMassScavenge', 'calcScavenge', 'autoScavenge']);
   const apply = page.locator('.ds-mass-apply-all');
   await expect(apply).toBeVisible();
   await page.evaluate(() => {
@@ -100,7 +100,7 @@ test('apply replaces off-page overrides and keeps later draft changes separate',
 });
 
 test('mass defaults apply to all villages, individual edits persist and clearing resets inputs', async ({ page, openGame }) => {
-  await openGame('screen=place&mode=scavenge_mass', ['calcMassScavenge', 'autoScavenge']);
+  await openGame('screen=place&mode=scavenge_mass', ['calcMassScavenge', 'calcScavenge', 'autoScavenge']);
   const mode = page.locator('#ds-mass-mode-select');
   const limits = page.locator('.villageUnitMax[data-unit=spear]');
   const cavalry = page.locator('.villageUnitToggle[data-unit=light]');

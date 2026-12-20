@@ -78,6 +78,48 @@
 .ds-auto-option { cursor: pointer; user-select: none; }
 .ds-auto-option input { margin-right: 6px; }
 
+#ds-map-range .ds-range-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+#ds-map-range button {
+  padding: 0 5px;
+  font: 20px/1.1 sans-serif;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+#ds-map-range button:hover,
+.ds-range-units label:hover { background: #e8e8e8; }
+
+.ds-range-units label {
+  display: grid;
+  grid-template-columns: auto 18px minmax(0, 1fr) 22px;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 4px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ds-range-units input { margin: 0; }
+.ds-range-units label:has(:checked) { background: #e3edf5; font-weight: bold; }
+.ds-range-units label::after {
+  content: "";
+  height: 5px;
+  background: var(--range-color);
+  border: 1px solid #333;
+  border-radius: 2px;
+}
+
+#ds-map-range :is(small, .ds-range-units):empty { display: none; }
+
 #ds-mass-scav-auto-status {
   color: #444;
   font-size: 12px;
