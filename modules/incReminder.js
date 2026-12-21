@@ -93,7 +93,10 @@
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
+        }).catch(error => {
+            if (error?.name !== 'AbortError') console.warn('[IncReminder]', error);
         }).finally(() => {
+            if (window.DS_BotGuard?.isActive()) return;
             markAsSent(value);
             setTimeout(() => (sending = false), 500);
         });

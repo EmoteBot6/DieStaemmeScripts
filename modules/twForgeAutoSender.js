@@ -248,6 +248,7 @@
 
     try {
       window.open = function patchedOpen(url, target, features) {
+        if (stopped()) return null;
         opened = true;
         const patchedUrl = withAutoParams(url, token);
         const handle = originalOpen.call(window, patchedUrl, target, features);
@@ -283,6 +284,7 @@
 
   if (addValueChangeListener) {
     addValueChangeListener("auto_close_signal", (name, oldVal, newVal) => {
+      if (window.DS_BotGuard?.isActive()) return;
       if (!newVal || !newVal.token) return;
       if (newVal.status === "sent") {
         const rowKey = tokenToRow.get(newVal.token);
@@ -291,6 +293,8 @@
       closeOpenedTab(newVal.token, newVal.delayMs);
     });
   }
+
+  const stopped = () => window.DS_BotGuard?.isActive();
 
   async function storeHandoffPayload(tr, sourceId, targetId, commandType) {
     if (!GM_API || typeof GM_API.setValue !== "function") return;
@@ -305,11 +309,13 @@
         target: targetId || null
       });
     }
+    if (stopped()) return;
     await GM_API.setValue("pending_command_type", {
       createdAt: Date.now(),
       commandType: commandType || null
     });
 
+    if (stopped()) return;
     const units = getTemplateUnits(tr);
     await GM_API.setValue("pending_units", {
       createdAt: Date.now(),
@@ -321,7 +327,7 @@
   }
 
   async function triggerSend(tr, rowKey) {
-    if (!autoEnabled) return;
+    if (!autoEnabled || stopped()) return;
     if (fired.has(rowKey)) return;
 
     const sourceId = getVillageIdFromCell(tr.querySelector("td.mat-column-source a[href*='info_village']"));
@@ -334,7 +340,9 @@
     fired.add(rowKey);
     tokenToRow.set(token, rowKey);
     await storeHandoffPayload(tr, sourceId, targetId, commandType);
+    if (stopped()) return;
     const openedByNativeButton = clickNativeSendButton(tr, token);
+    if (stopped()) return;
     if (!openedByNativeButton) {
       openAutoTab(fallbackUrl, token);
     }

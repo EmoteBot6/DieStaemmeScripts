@@ -271,7 +271,7 @@
   async function farmBarbarians() {
     const run = farmingInterval;
     const barbarianVillages = await getAllVillages();
-    if (run !== farmingInterval) return;
+    if (run !== farmingInterval || window.DS_BotGuard?.isActive()) return;
     const { x: originX, y: originY } = getStartCoordFromHeader();
 
     const nearbyBarbarians = barbarianVillages.filter((village) => {
@@ -329,6 +329,7 @@
     toggleButton.setAttribute("aria-pressed", String(farmingEnabled));
 
     toggleButton.addEventListener("click", () => {
+      if (window.DS_BotGuard?.isActive()) return;
       farmingEnabled = !farmingEnabled;
       localStorage.setItem("farmingEnabled", JSON.stringify(farmingEnabled));
       toggleButton.textContent = farmingEnabled
@@ -369,6 +370,9 @@
   function init() {
     if (window.__babaFarmerInitialized) return;
     window.__babaFarmerInitialized = true;
+    window.DS_BotGuard?.onChange?.(active => {
+      if (active) stopFarming();
+    });
 
     ensurePanelStack();
     createUnitsInputPanel();

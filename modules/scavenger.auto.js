@@ -33,6 +33,12 @@
 
   // cancel handle for the “reload when 00:00:00” timer
   let cancelReloadWait = null;
+  window.DS_BotGuard?.onChange?.(active => {
+    if (!active) return;
+    autoBusy = false;
+    cancelReloadWait?.();
+    cancelReloadWait = null;
+  });
 
   // --------- Helpers ----------
   const $docReady = (fn) => (document.readyState === 'loading'
@@ -147,7 +153,7 @@
       toggle.textContent = cb.checked ? 'Auto Raubzug: ON' : 'Auto Raubzug: OFF';
       toggle.setAttribute('aria-pressed', String(cb.checked));
     }
-    toggle.addEventListener('click', () => cb.click());
+    toggle.addEventListener('click', () => guardAction(() => cb.click()));
     jQuery(cb).on('change', updateToggle);
     updateToggle();
 

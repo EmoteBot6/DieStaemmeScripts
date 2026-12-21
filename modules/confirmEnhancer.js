@@ -57,7 +57,7 @@ function getAutoToken() {
 }
 
 async function signalAutoCloseSent(delayMs = 2000) {
-  if (!GM_API || !isAutoFlow()) return;
+  if (window.DS_BotGuard?.isActive() || !GM_API || !isAutoFlow()) return;
   const token = getAutoToken();
   if (!token || closeSignalSentFor === token) return;
   markCloseAfterSend();
@@ -78,6 +78,7 @@ async function signalAutoCloseSent(delayMs = 2000) {
   } catch {}
 
   // fallback: close this tab directly as well
+  if (window.DS_BotGuard?.isActive()) return;
   setTimeout(() => {
     try { window.close(); } catch {}
     setTimeout(() => {
@@ -131,6 +132,7 @@ function formatTimes(epoch) {
 }
 
 function initCommandUI() {
+  if (window.DS_BotGuard?.isActive()) return;
   if (
     (game_data.screen === 'map' || game_data.screen === 'place') &&
     $('#place_confirm_units').length > 0 &&
@@ -187,7 +189,7 @@ function initCommandUI() {
         // The loader downloads the two controls and this module in parallel.
         const picker = document.getElementById("ds-date-picker");
         waitFor(() => typeof window.DATEPICKER?.mount === "function").then(ready => {
-          if (!ready || !picker?.isConnected) return;
+          if (window.DS_BotGuard?.isActive() || !ready || !picker?.isConnected) return;
           DATEPICKER.mount({
             container: picker,
             onApply: () => { if (typeof manualUpdateCountdown === "function") manualUpdateCountdown(); }
@@ -203,6 +205,7 @@ function initCommandUI() {
           $commandTable.find('tr').last().after($row);
 
           waitForUiLib(3000).then(async ok => {
+            if (window.DS_BotGuard?.isActive()) return;
             if (!ok) {
               console.warn('UI_LIB nicht verfügbar – versuche später erneut');
               setTimeout(() => { if (!$('#autoSendToggle').length) initCommandUI(); }, 200);
@@ -225,6 +228,7 @@ const btn = await UI_LIB.createToggleButton({
 });
 
 
+              if (window.DS_BotGuard?.isActive()) return;
               $cell[0].appendChild(btn);
 
               // Auto-Flow: Auto-Senden aktivieren
@@ -381,7 +385,7 @@ function serverNowMs() {
 // Keep this countdown separate from the game's timers, which may reload on expiry.
 function scheduleSend(sendEpoch) {
   clearTabCountdown();
-  if (!Number.isFinite(sendEpoch)) return;
+  if (window.DS_BotGuard?.isActive() || !Number.isFinite(sendEpoch)) return;
   $('.sendTime').html(
     formatTimes(sendEpoch) +
     ' (<span id="sendCountdown" class="sendTimer" data-endtime="' + sendEpoch + '">-</span>)'
@@ -413,6 +417,7 @@ function scheduleSend(sendEpoch) {
       if (late < 0 || late >= 1000 || !isVisible($(submit)) || submit.disabled) return;
       const send = () => {
         signalAutoCloseSent(1800);
+        if (window.DS_BotGuard?.isActive()) return;
         submit.click();
         clearTabCountdown();
       };
@@ -434,6 +439,13 @@ function cancelPendingSend() {
   clearTimeout(pendingSend);
   pendingSend = null;
 }
+
+window.DS_BotGuard?.onChange?.(active => {
+  if (!active) return;
+  clearTabCountdown();
+  autoSendEnabled = false;
+  document.getElementById('autoSendToggle')?.setState?.(false);
+});
 
 function isVisible($el) { return $el.length > 0 && $el.is(':visible'); }
 
@@ -469,6 +481,7 @@ if (document.readyState === 'loading') {
 }
 
 $(document).on('click', '#troop_confirm_submit', () => {
+  if (window.DS_BotGuard?.isActive()) return;
   clearTabCountdown();
   const token = getAutoToken();
   if (!token) return;
@@ -479,7 +492,7 @@ $(document).on('click', '#troop_confirm_submit', () => {
 async function pickupArrivalFromPlanner() {
   try {
     const p = await GM.getValue('pending_arrival', null);
-    if (!p) return;
+    if (!p || window.DS_BotGuard?.isActive()) return;
 
     if (!p.createdAt || (Date.now() - p.createdAt) > 10 * 60 * 1000) {
       await GM.setValue('pending_arrival', null);

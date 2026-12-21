@@ -6,8 +6,8 @@
       {
         "url": "modules/incReminder.js",
         "id": "incReminder",
-        "title": "Discord bei neuen Angriffen benachrichtigen",
-        "desc": "Sendet eine Nachricht an den angegebenen Discord-Webhook, wenn die Zahl eingehender Angriffe steigt.",
+        "title": "Discord bei Angriffen und Bot-Schutz benachrichtigen",
+        "desc": "Meldet neue Angriffe und warnt sofort, wenn DS-Tools einen Bot-Schutz erkennt.",
         "defaultEnabled": false,
         "compliance": "legal"
       },

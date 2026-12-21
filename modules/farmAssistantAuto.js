@@ -100,6 +100,7 @@
   }
 
   function start() {
+    if (window.DS_BotGuard?.isActive()) return;
     if (timer !== null) return;
     state.enabled = true;
     saveState();

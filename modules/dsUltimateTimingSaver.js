@@ -29,6 +29,7 @@
   }
 
   async function storePayload(tr, href) {
+    if (window.DS_BotGuard?.isActive()) return;
     try {
       const arrivalStr = getArrivalStr(tr);
       if (!arrivalStr) return;

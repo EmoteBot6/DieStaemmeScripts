@@ -60,6 +60,7 @@
       const response = await fetch('/interface.php?func=get_unit_info');
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const xml = new DOMParser().parseFromString(await response.text(), 'text/xml');
+      if (window.DS_BotGuard?.isActive()) return;
       const available = game()?.units;
       const bySpeed = new Map();
       for (const unit of xml.querySelectorAll('config > *')) {
@@ -84,6 +85,7 @@
       if (!choices.length) throw new Error('Keine Einheitendaten');
       if (panel.isConnected) refresh();
     } catch (error) {
+      if (error.name === 'AbortError') return;
       console.warn('[Reichweite]', error);
       status.textContent = 'Einheiten konnten nicht geladen werden. Zum erneuten Laden das Fenster neu öffnen.';
     } finally {
@@ -231,6 +233,7 @@
   }
 
   function toggle() {
+    if (window.DS_BotGuard?.isActive()) return;
     if (panel.isConnected) {
       observer.disconnect();
       retireLayers();
@@ -251,6 +254,7 @@
   panel.querySelector('button').addEventListener('click', toggle);
   button.addEventListener('click', toggle);
   document.addEventListener('keydown', event => {
+    if (window.DS_BotGuard?.isActive()) return;
     if (event.key?.toLowerCase() !== 'f' || event.repeat || event.isComposing ||
         event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented) return;
     if (event.target.isContentEditable ||

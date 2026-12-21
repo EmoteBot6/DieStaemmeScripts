@@ -367,10 +367,14 @@ function getDestinationVillageCoords() {
 
 // Initialize Single Village Snipe script
 async function initVillageSnipe(groupId) {
+    if (window.DS_BotGuard?.isActive()) return;
     // run on script load
     villages = await fetchAllPlayerVillagesByGroup(groupId);
+    if (window.DS_BotGuard?.isActive()) return;
     troopCounts = await fetchTroopsForCurrentGroup(groupId);
+    if (window.DS_BotGuard?.isActive()) return;
     const groups = await fetchVillageGroups();
+    if (window.DS_BotGuard?.isActive()) return;
     const unitsTable = buildUnitsChoserTable();
     const content = prepareContent(groups, unitsTable);
     renderUI(content);
@@ -613,6 +617,7 @@ function importConfig() {
 
         jQuery('#importConfigBtn').on('click', function (e) {
             e.preventDefault();
+            if (window.DS_BotGuard?.isActive()) return;
             const config = jQuery('#importConfigField').val();
             if (config.length) {
                 const data = JSON.parse(config);
@@ -766,6 +771,7 @@ function calculateLaunchTimes() {
             jQuery(window.TribalWars)
                 .off()
                 .on('global_tick', function () {
+                    if (window.DS_BotGuard?.isActive()) return;
                     const remainingTime = jQuery(
                         '#possibleCombinationsTable .ra-table tbody tr:eq(0) span[data-endtime]'
                     )
@@ -1775,7 +1781,7 @@ function tt(string) {
     (function wait(){
       if (insertInline()) return;
       if (++tries > 200) return;
-      pageWin.setTimeout(wait, 100);
+      setTimeout(wait, 100);
     })();
   } catch(e){ try { console.error('[DSU Snipe] inline init failed', e); } catch(_){} }
 })();

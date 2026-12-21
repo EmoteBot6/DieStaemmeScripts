@@ -237,6 +237,7 @@ function createMainInterface() {
 }
 
 async function balancingResources() {
+  if (window.DS_BotGuard?.isActive()) return;
   const time_construction_total = Math.min(100, Math.max(0, Math.floor(rbRead("time_construction", 20))));
   const averageFactor = Math.min(1, Math.max(0, rbRead("resources_factor", 0.5)));
   const reserveMerchants = Math.max(0, Math.floor(rbRead("nr_merchants_reserve", 0)));
@@ -256,10 +257,13 @@ async function balancingResources() {
 
   $("#div_container").remove();
   let { list_production, map_farm_usage } = await getDataProduction();
+  if (window.DS_BotGuard?.isActive()) return;
   if (!list_production.length) return UI.ErrorMessage("Keine Dörfer gefunden.", 6000);
   const map_incoming = includeIncoming ? await getDataIncoming() : new Map();
+  if (window.DS_BotGuard?.isActive()) return;
   const hours = maxConstruction && averageFactor <= 0.5 ? 100 : time_construction_total;
   const map_resources_get_AM_data = hours ? await getResourcesForAM(map_farm_usage, hours) : [];
+  if (window.DS_BotGuard?.isActive()) return;
   let list_production_home = JSON.parse(JSON.stringify(list_production));
 
   let map_resources_get_AM;
@@ -1257,7 +1261,7 @@ function getDataProduction() {
             let stop_ajax = new Date().getTime();
             let diff = stop_ajax - start_ajax;
             console.log("wait: " + diff);
-            window.setTimeout(function () {
+            setTimeout(function () {
               ajaxRequest(list_pages);
               UI.SuccessMessage("get production page: " + urls.length);
             }, 200 - diff);
@@ -1396,7 +1400,7 @@ function getDataIncoming() {
             let stop_ajax = new Date().getTime();
             let diff = stop_ajax - start_ajax;
             console.log("wait: " + diff);
-            window.setTimeout(function () {
+            setTimeout(function () {
               ajaxRequest(list_pages);
               UI.SuccessMessage("get incoming page: " + urls.length);
             }, 200 - diff);
@@ -1416,6 +1420,7 @@ function getDataIncoming() {
 }
 
 function httpGet(theUrl) {
+  if (window.DS_BotGuard?.isActive()) return "";
   var xmlHttp = new XMLHttpRequest();
   xmlHttp.open("GET", theUrl, false); // false for synchronous request
   xmlHttp.send(null);
@@ -1489,6 +1494,7 @@ async function createTable(
 
   ///////////////////////////////////////////////////////////////////add event for each button send//////////////////////////////////////////////
   $(".btn_send").on("click", async (event) => {
+    if (window.DS_BotGuard?.isActive()) return;
     if ($(event.target).is(":disabled") == false) {
       let target_id = $(event.target).attr("target_id");
       let data = JSON.parse($(event.target).attr("data"));
@@ -1502,7 +1508,7 @@ async function createTable(
       let diff_time = stop - start;
       // console.log("ajax time: "+(diff_time))
 
-      window.setTimeout(() => {
+      setTimeout(() => {
         $(event.target).closest("#delete_row").remove();
         $(".btn_send").attr("disabled", false);
       }, 200 - diff_time);
@@ -1552,9 +1558,11 @@ async function createTable(
 
   //////////////////////////////////////////////add event for results button +create table for end of balancing//////////////////////////////////////////////
   $("#btn_result").on("click", () => {
+    if (window.DS_BotGuard?.isActive()) return;
     createTableResults(list_production);
   });
   $("#btn_cluster").on("click", () => {
+    if (window.DS_BotGuard?.isActive()) return;
     createTableClusters(list_clusters_stats);
   });
 
@@ -1621,6 +1629,7 @@ async function createTable(
   }
 
   window.onkeydown = function (e) {
+    if (window.DS_BotGuard?.isActive()) return;
     // console.log(e.which)
     if (e.which == 13) {
       if (document.getElementsByClassName("btn_send").length > 0) {
@@ -1737,6 +1746,7 @@ function createTableResults(list_production) {
     `;
   Dialog.show("content", html_end_result);
   $("#order_points").on("click", () => {
+    if (window.DS_BotGuard?.isActive()) return;
     list_production.sort((o1, o2) => {
       return o1.points > o2.points ? 1 : o1.points < o2.points ? -1 : 0;
     });
@@ -1745,6 +1755,7 @@ function createTableResults(list_production) {
     createTableResults(list_production);
   });
   $("#order_merchants").on("click", () => {
+    if (window.DS_BotGuard?.isActive()) return;
     list_production.sort((o1, o2) => {
       return o1.merchantAvailable > o2.merchantAvailable
         ? 1
@@ -1757,6 +1768,7 @@ function createTableResults(list_production) {
     createTableResults(list_production);
   });
   $("#order_hours").on("click", () => {
+    if (window.DS_BotGuard?.isActive()) return;
     list_production.sort((o1, o2) => {
       return o1.time_finished > o2.time_finished
         ? -1
@@ -1770,6 +1782,7 @@ function createTableResults(list_production) {
     createTableResults(list_production);
   });
   $(".order_deficit").on("click", () => {
+    if (window.DS_BotGuard?.isActive()) return;
     list_production.sort((o1, o2) => {
       return o1.result_total > o2.result_total
         ? 1
@@ -1782,6 +1795,7 @@ function createTableResults(list_production) {
     createTableResults(list_production);
   });
   $("#order_wh").on("click", () => {
+    if (window.DS_BotGuard?.isActive()) return;
     list_production.sort((o1, o2) => {
       return o1.capacity > o2.capacity ? 1 : o1.capacity < o2.capacity ? -1 : 0;
     });
@@ -1888,6 +1902,7 @@ function createTableClusters(list_clusters_stats) {
 /////////////////////////////////////////////////////////////////function for sending resources//////////////////////////////////////////////////
 
 function sendResources(target_id, data) {
+  if (window.DS_BotGuard?.isActive()) return;
   let options = {
     village: target_id,
     ajaxaction: "call",
@@ -1899,6 +1914,7 @@ function sendResources(target_id, data) {
     options,
     data,
     function (response) {
+      if (window.DS_BotGuard?.isActive()) return;
       console.log(response);
       UI.SuccessMessage(response.success, 1000);
     },
@@ -1913,7 +1929,9 @@ function sendResources(target_id, data) {
 async function getResourcesForAM(map_farm_usage, time_construction_total) {
   let { map_construction_templates, map_coord_templates, map_priortize_farm } =
     await getTemplates();
+  if (window.DS_BotGuard?.isActive()) return;
   let map_buildings_data = await getDataBuildings();
+  if (window.DS_BotGuard?.isActive()) return;
 
   let map_constants_buildings = getConstantsTwBuildings();
   console.log("map_construction_templates", map_construction_templates);
@@ -2146,7 +2164,7 @@ function getTemplates() {
             let stop_ajax = new Date().getTime();
             let diff = stop_ajax - start_ajax;
             console.log("wait: " + diff);
-            window.setTimeout(function () {
+            setTimeout(function () {
               ajaxRequest(list_pages);
               UI.SuccessMessage("get AM construction page: " + urls.length);
             }, 200 - diff);
@@ -2241,7 +2259,7 @@ function ajaxPromise(link) {
         let stopAjax = new Date().getTime();
         let difAjax = stopAjax - startAjax;
         // console.log("wait ",difAjax)
-        window.setTimeout(() => {
+        setTimeout(() => {
           resolve(data);
         }, 200 - difAjax);
       },
@@ -2436,7 +2454,7 @@ function getDataBuildings() {
             let stop_ajax = new Date().getTime();
             let diff = stop_ajax - start_ajax;
             console.log("wait: " + diff);
-            window.setTimeout(function () {
+            setTimeout(function () {
               ajaxRequest(list_pages);
               UI.SuccessMessage("get building page: " + urls.length);
             }, 200 - diff);
@@ -2896,7 +2914,7 @@ function addInfoOnMap(mapInfoResources, random_color) {
 
     if (drawInfo == true) {
       drawInfo = false;
-      window.setTimeout(() => {
+      setTimeout(() => {
         let visibleSectors = TWMap.map._visibleSectors;
         Object.keys(visibleSectors).forEach((key) => {
           let elements = visibleSectors[key]._elements;

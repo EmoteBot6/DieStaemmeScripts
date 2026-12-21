@@ -41,6 +41,7 @@
    * MAIN
    * ============================================================ */
   function runResourceSender() {
+    if (window.DS_BotGuard?.isActive()) return;
     /* ================= STATE ================= */
     let villagesData = [];
     let sendBack = null;
@@ -80,6 +81,7 @@
         : `game.php?screen=overview_villages&mode=prod&page=-1`;
 
     jQuery.get(URL).done(function (page) {
+      if (window.DS_BotGuard?.isActive()) return;
       const mobile = jQuery("#mobileHeader").length > 0;
 
       const woodEls = jQuery(page).find(mobile ? ".res.mwood" : ".res.wood");
@@ -123,6 +125,7 @@
           : `game.php?screen=api&ajax=target_selection&input=${coordinate}&type=coord`;
 
       jQuery.get(url).done(function (data) {
+        if (window.DS_BotGuard?.isActive()) return;
         if (typeof data === "string") data = JSON.parse(data);
         const v = data.villages[0];
         sendBack = v;
@@ -254,6 +257,7 @@
     jQuery(document)
       .off("click.rs")
       .on("click.rs", ".rs_send", function () {
+        if (window.DS_BotGuard?.isActive()) return;
         const btn = jQuery(this);
         const tr = btn.closest("tr");
 
@@ -269,6 +273,7 @@
             iron: btn.data("iron"),
           },
           function (resp) {
+            if (window.DS_BotGuard?.isActive()) return;
             UI.SuccessMessage(resp.message);
 
             totalWoodSent += btn.data("wood");

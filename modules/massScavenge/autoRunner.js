@@ -302,6 +302,7 @@
   }
 
   function start() {
+    if (isBotGuardActive()) return;
     manualEnabled = true;
     waitingForReload = false;
     startSendCycle('manual');
@@ -380,7 +381,7 @@
       status.hidden = !cb.checked;
       status.textContent = '';
     }
-    button.addEventListener('click', () => cb.click());
+    button.addEventListener('click', () => guardAction(() => cb.click()));
     cb.addEventListener('change', updateToggle);
     updateToggle();
 

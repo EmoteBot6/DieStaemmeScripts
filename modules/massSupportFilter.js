@@ -23,6 +23,7 @@ $(document).ready(function () {
     $(".supFilter").on("change", checkParamaters)
 
     function checkParamaters() {
+        if (window.DS_BotGuard?.isActive()) return;
         $("#msg").text("")
         if ($("#supFilterStartDate").val() !== "" && $("#supFilterStartTime").val() !== "" &&
             $("#supFilterEndDate").val() !== "" && $("#supFilterEndTime").val() !== "") {
@@ -49,6 +50,7 @@ $(document).ready(function () {
 
         if ($("#place_call_select_all").prop("checked")) {
             $("#place_call_select_all").trigger("click");
+            if (window.DS_BotGuard?.isActive()) return;
             $("#place_call_select_all").trigger("click");
         } else {
             $("#place_call_select_all").trigger("click");
