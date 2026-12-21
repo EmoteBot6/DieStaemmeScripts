@@ -11,6 +11,61 @@ const mass = place + '&mode=scavenge_mass';
 const single = place + '&mode=scavenge';
 const village = { village_id: 13366, unit_counts_home: { spear: 30, light: 0 }, options: {} };
 
+for (const source of ['jQuery only', '$ only', 'page window', 'late page window']) {
+  test('single scavenging through the loader / ' + source, async t => {
+    const { d, w, clock, files } = await boot(t, single, {
+      env: 'dev', execute: true, html: '<div id="content_value"><br>' + singleScreen + '</div>',
+      store: { dsToolsEnv: 'dev', dsToolsModulePrefsV2: only('confirmEnhancerMap', 'calcScavenge', 'autoScavenge', 'massSupportFilter') },
+      setup({ w, $ }) {
+        w.ScriptAPI = { register() {} };
+        w.localStorage.dsu_scavenger_auto_enabled = 'false';
+        w.game_data.units = ['spear'];
+        if (source !== 'jQuery only') delete w.jQuery;
+        if (source !== '$ only') w.$ = {};
+        if (source.endsWith('page window')) {
+          w.unsafeWindow = { game_data: w.game_data, ScriptAPI: w.ScriptAPI };
+          delete w.game_data;
+          if (source === 'late page window') w.setTimeout(() => { w.unsafeWindow.jQuery = $; }, 150);
+          else w.unsafeWindow.jQuery = $;
+        }
+      },
+    });
+    await clock.tickAsync(300);
+    assert.ok(files.includes('modules/confirmEnhancer.js'));
+    assert.ok(d.querySelector('#startFilter'));
+    assert.equal(d.querySelectorAll('.SendScavenger').length, 1);
+    assert.equal(d.querySelectorAll('#dsu-auto-toggle').length, 1);
+    d.querySelector('.SendScavenger').click();
+    assert.equal(d.querySelector('.unitsInput').value, '13');
+    d.body.append(d.createElement('span'));
+    await clock.tickAsync(100);
+    assert.equal(w.DS_BotGuard.isActive(), false);
+    d.body.dataset.botProtect = 'forced';
+    assert.equal(w.DSScavenger.computeAndFillNext(), -1);
+  });
+}
+
+test('BotGuard cancels single scavenging startup while waiting for page jQuery', async t => {
+  const { w, d, $, clock, files } = await boot(t, single, {
+    execute: true, html: singleScreen,
+    store: { dsToolsModulePrefsV2: only('calcScavenge', 'autoScavenge') },
+    setup({ w }) {
+      delete w.jQuery;
+      delete w.$;
+    },
+  });
+  assert.ok(files.includes('modules/scavenger.calc.js'));
+  assert.equal(w.DSScavenger, undefined);
+  d.body.dataset.botProtect = 'forced';
+  assert.ok(w.DS_BotGuard.isActive());
+  delete d.body.dataset.botProtect;
+  w.unsafeWindow = { jQuery: $ };
+  await clock.tickAsync(5100);
+  assert.ok(w.DS_BotGuard.isActive());
+  assert.equal(w.DSScavenger, undefined);
+  assert.equal(d.querySelector('#dsu-auto-toggle'), null);
+});
+
 for (const env of ['dev', 'prod']) {
   test(env + ' rally point loads only the mass toggle via GM without external script tags', async t => {
     const { d, files, clock, w } = await boot(t, place, {

@@ -1,4 +1,5 @@
-.ds-dp {
+.ds-dp,
+.ds-arrival-fields {
   display: inline-flex;
   align-items: center;
   gap: .5rem;
@@ -7,13 +8,21 @@
 }
 
 .ds-dp label {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
   color: #374151;
-  margin-right: .25rem;
 }
 
+.ds-arrival-fields span { white-space: nowrap; }
+
 .ds-dp input[type="date"],
-.ds-dp input[type="time"] {
+.ds-dp input[type="time"],
+.ds-arrival-fields input[type="number"] {
+  box-sizing: border-box;
   height: 30px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
   padding: 0 .5rem;
   border-radius: 8px;
   border: 1px solid #cbd5e1;
@@ -23,8 +32,14 @@
   transition: border-color .15s ease, box-shadow .15s ease;
 }
 
+.ds-arrival-fields input[type="number"] {
+  width: 46px;
+  padding: 0 2px 0 6px;
+}
+
 .ds-dp input[type="date"]:focus,
-.ds-dp input[type="time"]:focus {
+.ds-dp input[type="time"]:focus,
+.ds-arrival-fields input[type="number"]:focus {
   border-color: #10b981;
   box-shadow: 0 0 0 3px rgba(16,185,129,.25);
 }

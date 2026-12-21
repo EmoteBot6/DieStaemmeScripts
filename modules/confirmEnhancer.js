@@ -22,7 +22,7 @@ async function waitFor(predicate, { timeout=3000, interval=50 } = {}) {
   return false;
 }
 const waitForUiLib = (ms=3000) =>
-  waitFor(() => window.UI_LIB && typeof UI_LIB.createToggleButton === "function",
+  waitFor(() => typeof window.UI_LIB?.createToggleButton === "function",
           { timeout: ms, interval: 50 });
 
 // --- State ---
@@ -133,8 +133,10 @@ function formatTimes(epoch) {
 
 function initCommandUI() {
   if (window.DS_BotGuard?.isActive()) return;
+  const screen = (typeof unsafeWindow !== 'undefined' && unsafeWindow?.game_data?.screen)
+    || window.game_data?.screen || new URLSearchParams(location.search).get('screen');
   if (
-    (game_data.screen === 'map' || game_data.screen === 'place') &&
+    (screen === 'map' || screen === 'place') &&
     $('#place_confirm_units').length > 0 &&
     $('.sendTime').length === 0 &&
     !sendTimeInit
@@ -147,7 +149,7 @@ function initCommandUI() {
       function (html) {
         let $cc = $(html).find('.commands-container');
         let $commandTable = $('form[action*="action=command"]').find('table').first();
-        let w = (game_data.screen === 'map')
+        let w = (screen === 'map')
           ? '100%'
           : ($('#content_value').width() - $commandTable.width() - 10) + 'px';
 
@@ -161,12 +163,18 @@ function initCommandUI() {
         $commandTable.find('tr').last().after(`
           <tr>
             <td style="white-space: nowrap;">Ankunftszeit:</td>
-            <td style="white-space: nowrap;">
-              <input type="number" id="arrivalDay"   min="1" max="31" placeholder="TT" style="width:40px;"> .
-              <input type="number" id="arrivalMonth" min="1" max="12" placeholder="MM" style="width:40px;">&nbsp;
-              <input type="number" id="arrivalHour"  min="0" max="23" placeholder="HH" style="width:40px;"> :
-              <input type="number" id="arrivalMinute"min="0" max="59" placeholder="MM" style="width:40px;"> :
-              <input type="number" id="arrivalSecond"min="0" max="59" placeholder="SS" style="width:40px;">
+            <td>
+              <div class="ds-arrival-fields">
+                <span>
+                  <input type="number" id="arrivalDay" min="1" max="31" placeholder="TT" aria-label="Tag"> .
+                  <input type="number" id="arrivalMonth" min="1" max="12" placeholder="MM" aria-label="Monat">
+                </span>
+                <span>
+                  <input type="number" id="arrivalHour" min="0" max="23" placeholder="HH" aria-label="Stunde"> :
+                  <input type="number" id="arrivalMinute" min="0" max="59" placeholder="MM" aria-label="Minute"> :
+                  <input type="number" id="arrivalSecond" min="0" max="59" placeholder="SS" aria-label="Sekunde">
+                </span>
+              </div>
             </td>
           </tr>
         `);
@@ -182,7 +190,7 @@ function initCommandUI() {
         // 3) (Optional) Date+Time-Picker-Container
         $commandTable.find('tr').last().after(`
           <tr>
-            <td style="white-space: nowrap;">Datum/ <br> Uhrzeit:</td>
+            <td>Datum und Uhrzeit:</td>
             <td><div id="ds-date-picker"></div></td>
           </tr>
         `);
@@ -190,7 +198,7 @@ function initCommandUI() {
         const picker = document.getElementById("ds-date-picker");
         waitFor(() => typeof window.DATEPICKER?.mount === "function").then(ready => {
           if (window.DS_BotGuard?.isActive() || !ready || !picker?.isConnected) return;
-          DATEPICKER.mount({
+          window.DATEPICKER.mount({
             container: picker,
             onApply: () => { if (typeof manualUpdateCountdown === "function") manualUpdateCountdown(); }
           });
@@ -205,35 +213,31 @@ function initCommandUI() {
           $commandTable.find('tr').last().after($row);
 
           waitForUiLib(3000).then(async ok => {
-            if (window.DS_BotGuard?.isActive()) return;
+            if (window.DS_BotGuard?.isActive() || !$cell[0].isConnected) return;
             if (!ok) {
               console.warn('UI_LIB nicht verfügbar – versuche später erneut');
               setTimeout(() => { if (!$('#autoSendToggle').length) initCommandUI(); }, 200);
               return;
             }
             try {
-const btn = await UI_LIB.createToggleButton({
-  id: "autoSendToggle",
-  initial: autoSendEnabled,
-  onLabel: "Automatik",
-  offLabel: "Automatik",
-  onState: "AN",
-  offState: "AUS",
-  cssUrl: uiUrl("toggleButton.css"),
-  htmlUrl: uiUrl("toggleButton.html"),
-  onChange: (state) => {
-    autoSendEnabled = state;
-    if (!state) cancelPendingSend();
-  }
-});
-
-
-              if (window.DS_BotGuard?.isActive()) return;
+              window.UI_LIB.ensureCss?.(uiUrl("datePicker.css"), "ds-datepicker-css");
+              const btn = await window.UI_LIB.createToggleButton({
+                id: "autoSendToggle",
+                initial: autoSendEnabled,
+                cssUrl: uiUrl("toggleButton.css"),
+                htmlUrl: uiUrl("toggleButton.html"),
+                onChange: (state) => {
+                  autoSendEnabled = state;
+                  if (!state) cancelPendingSend();
+                }
+              });
+              if (window.DS_BotGuard?.isActive() || !$cell[0].isConnected) return;
               $cell[0].appendChild(btn);
 
               // Auto-Flow: Auto-Senden aktivieren
               if (isAutoFlow() && !autoSendEnabled) enableAutoSendUI();
             } catch (e) {
+              if (window.DS_BotGuard?.isActive()) return;
               console.warn("toggle button failed", e);
               setTimeout(() => { if (!$('#autoSendToggle').length) initCommandUI(); }, 300);
             }
@@ -449,36 +453,25 @@ window.DS_BotGuard?.onChange?.(active => {
 
 function isVisible($el) { return $el.length > 0 && $el.is(':visible'); }
 
-const observer = new MutationObserver(function () {
-  const $submit = $('#troop_confirm_submit');
-  if (isVisible($submit)) {
-    initCommandUI();
-  } else {
+// A map or rally point can stay open indefinitely before a confirmation appears.
+function syncConfirmation(records = []) {
+  const submit = document.getElementById('troop_confirm_submit');
+  if (!submit && !sendTimeInit) return;
+  if (submit && records.length && !records.some(record =>
+    record.type === 'childList' || record.target.contains(submit))) return;
+  if (submit && isVisible($(submit))) {
+    if (!sendTimeInit) initCommandUI();
+  } else if (sendTimeInit) {
     sendTimeInit = false;
     clearTabCountdown();
   }
+}
+const observer = new MutationObserver(syncConfirmation);
+observer.observe(document.body, {
+  childList: true, subtree: true, attributes: true,
+  attributeFilter: ['class', 'style', 'hidden', 'open'],
 });
-observer.observe(document.body, { childList: true, subtree: true });
-
-// Fallback-Init
-function tryInitConfirmEnhancer(attempts = 0) {
-  const $submit = $('#troop_confirm_submit');
-  if (isVisible($submit)) {
-    initCommandUI();
-    console.log("Confirm Enhancer gestartet (Fallback)");
-    return;
-  }
-  if (attempts < 10) {
-    setTimeout(() => tryInitConfirmEnhancer(attempts + 1), 300);
-  } else {
-    console.warn("Confirm Enhancer konnte nicht initialisiert werden.");
-  }
-}
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => tryInitConfirmEnhancer());
-} else {
-  tryInitConfirmEnhancer();
-}
+syncConfirmation();
 
 $(document).on('click', '#troop_confirm_submit', () => {
   if (window.DS_BotGuard?.isActive()) return;

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SpeckMichs Die Stämme Tool Collection
 // @namespace    https://github.com/EmoteBot6
-// @version      3.6.2
+// @version      3.6.3
 // @description  Erweitert die Die Stämme Erfahrung mit einigen Tools und Skripten
 // @author       SpeckMich
 // @connect      raw.githubusercontent.com
@@ -21,6 +21,7 @@
 // @grant        GM.addValueChangeListener
 // @grant        GM_openInTab
 // @grant        GM_registerMenuCommand
+// @grant        unsafeWindow
 // @run-at       document-end
 // ==/UserScript==
 
@@ -574,6 +575,39 @@
     return fetch(url, { ...options, signal: controller.signal });
   }
 
+  // The userscript sandbox and the game can expose different globals. Look
+  // up both aliases outside evaluateModule, where the guarded bindings live.
+  function pageJQuery() {
+    const page = typeof unsafeWindow !== "undefined" ? unsafeWindow : null;
+    return [
+      page?.jQuery, page?.$, window.jQuery, window.$,
+      typeof jQuery === "function" && jQuery,
+      typeof $ === "function" && $,
+    ].find(candidate => typeof candidate === "function" && candidate.fn?.jquery);
+  }
+
+  // Wait before installing any handlers. A half-initialized observer would
+  // otherwise retain a missing alias for the rest of the page's lifetime.
+  const needsJQuery = new Set([
+    "datePicker.js", "confirmEnhancer.js", "massSupportFilter.js",
+    "scavenger.calc.js", "scavenger.auto.js",
+  ]);
+  let jqueryReady;
+  function waitForPageJQuery() {
+    return jqueryReady ??= new Promise(resolve => {
+      const deadline = Date.now() + 5000;
+      const cancel = () => resolve(null);
+      controller.signal.addEventListener("abort", cancel, { once: true });
+      const poll = moduleInterval(() => {
+        const jq = pageJQuery();
+        if (!jq && Date.now() < deadline) return;
+        cancelInterval(poll);
+        controller.signal.removeEventListener("abort", cancel);
+        resolve(jq);
+      }, 50);
+    });
+  }
+
   // Use the page's jQuery for DOM operations. Track only requests initiated
   // by DS-Tools, leaving the game's requests and challenge callbacks alone.
   function moduleJQuery(jq) {
@@ -605,14 +639,24 @@
     return scoped;
   }
 
-  function evaluateModule(code, url) {
+  async function evaluateModule(code, url) {
+    let jq = pageJQuery();
+    if (!jq && needsJQuery.has(fileNameFromUrl(url))) {
+      jq = await waitForPageJQuery();
+      if (blocked()) return;
+      if (!jq) {
+        log.warn("jQuery nicht verfügbar, Modul übersprungen", url);
+        return;
+      }
+    }
     const setTimeout = moduleTimeout, clearTimeout = cancelTimeout;
     const setInterval = moduleInterval, clearInterval = cancelInterval;
     const requestAnimationFrame = moduleFrame;
     const MutationObserver = ModuleObserver;
     const GM_xmlhttpRequest = guardedRequest;
     const fetch = moduleFetch;
-    const $ = moduleJQuery(window.$), jQuery = moduleJQuery(window.jQuery);
+    const jQuery = moduleJQuery(jq);
+    const $ = jQuery;
     // eslint-disable-next-line no-eval
     eval(code + "\n//# sourceURL=" + url);
   }
@@ -951,9 +995,9 @@
           url: urlWithCb,
           timeout: 15000,
           onabort: () => resolve(),
-          onload: (res) => {
+          onload: async (res) => {
             try {
-              evaluateModule(res.responseText, url);
+              await evaluateModule(res.responseText, url);
             } catch (e) {
               log.error("Fehler beim Ausführen des Moduls:", url, e);
             } finally {

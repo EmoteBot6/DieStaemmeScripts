@@ -1,21 +1,34 @@
 (function(){
-  window.UI_LIB = window.UI_LIB || {};
+  const ui = window.UI_LIB ||= {};
 
-  function ensureCss(url, id="ds-toggle-css"){
-    if (!document.getElementById(id)) {
-      const l = document.createElement("link");
-      l.id = id; l.rel = "stylesheet"; l.href = url;
-      document.head.appendChild(l);
-    }
-  }
   function gmFetch(url){
     return new Promise((resolve, reject)=>{
-      if (typeof GM_xmlhttpRequest === "function"){
-        GM_xmlhttpRequest({ method:"GET", url, timeout:15000,
-          onload:r=>resolve(r.responseText), onerror:reject, ontimeout:()=>reject(new Error("timeout")) });
-      } else { fetch(url).then(r=>r.text()).then(resolve).catch(reject); }
+      GM_xmlhttpRequest({
+        method: "GET", url, timeout: 15000,
+        onload: r => r.status >= 200 && r.status < 300
+          ? resolve(r.responseText) : reject(new Error("HTTP " + r.status)),
+        onerror: reject,
+        ontimeout: () => reject(new Error("timeout")),
+        onabort: () => reject(new DOMException("Abgebrochen", "AbortError")),
+      });
     });
   }
+
+  // The game page cannot load a <link> from the local development server.
+  // Reserve the style ID while the userscript fetches it, even across dialog reopens.
+  ui.ensureCss = async function(url, id) {
+    if (document.getElementById(id) || window.DS_BotGuard?.isActive()) return;
+    const style = document.createElement("style");
+    style.id = id;
+    document.head.appendChild(style);
+    try {
+      const css = await gmFetch(url);
+      if (!window.DS_BotGuard?.isActive()) style.textContent = css;
+    } catch (error) {
+      style.remove();
+      if (!window.DS_BotGuard?.isActive()) console.warn("DS-Tools: CSS konnte nicht geladen werden", url, error);
+    }
+  };
   function applyState(btn, on){
     btn.dataset.state = on ? "on" : "off";
     btn.setAttribute("aria-pressed", on ? "true" : "false");
@@ -29,7 +42,7 @@
   // UI_LIB.createToggleButton({
   //   id, initial, onLabel, offLabel, onState, offState, cssUrl, htmlUrl, onChange(state, btn), disabled
   // })
-  UI_LIB.createToggleButton = async function(opts){
+  ui.createToggleButton = async function(opts){
     const {
       id, initial=false,
       onLabel="Automatik", offLabel="Automatik",
@@ -40,7 +53,7 @@
     } = opts || {};
     if (!cssUrl || !htmlUrl) throw new Error("cssUrl und htmlUrl sind erforderlich");
 
-    ensureCss(cssUrl);
+    ui.ensureCss(cssUrl, "ds-toggle-css");
     const tpl = await gmFetch(htmlUrl);
     const tmp = document.createElement("div"); tmp.innerHTML = tpl.trim();
     const btn = tmp.firstElementChild;

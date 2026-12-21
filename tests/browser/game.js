@@ -2,14 +2,16 @@ const { test: base, expect } = require('@playwright/test');
 const { readFileSync } = require('node:fs');
 const { resolve } = require('node:path');
 const { manifests, only } = require('../helpers/manifest');
-const { massScreen } = require('../helpers/scavenge');
+const { massScreen, singleScreen } = require('../helpers/scavenge');
 
 const root = resolve(__dirname, '../..');
 const read = file => readFileSync(resolve(root, file), 'utf8');
 const origin = 'https://de262.die-staemme.de';
 const manifest = manifests.prod;
 const scripts = [
-  'ui/autoPanels.css',
+  'ui/autoPanels.css', 'ui/toggleButton.html', 'ui/toggleButton.css', 'ui/datePicker.css',
+  'ui/toggleButton.js', 'ui/datePicker.js', 'modules/confirmEnhancer.js', 'modules/autoSender.js',
+  'modules/massSupportFilter.js', 'modules/baseUI.js', 'modules/incOrganizer.js',
   'modules/tooltip.js', 'modules/mapTravelRange.js',
   'modules/autoRecruit.js', 'modules/farmAssistantAuto.js',
   'config/manifest.prod.json', 'modules/scavenger.calc.js', 'modules/scavenger.auto.js', 'modules/babaFarmer.js',
@@ -19,6 +21,7 @@ const scripts = [
 ];
 const responses = Object.fromEntries(scripts.map(path => [manifest.baseUrl + '/' + path, read(path)]));
 for (const path of scripts) {
+  if (path.startsWith('ui/')) responses[manifest.assetsBase + '/' + path] = read(path);
   const devPath = path.replace('manifest.prod.json', 'manifest.dev.json');
   responses[manifests.dev.baseUrl + '/' + devPath] = read(devPath);
 }
@@ -46,6 +49,8 @@ const test = base.extend({
         let body = '';
         if (url.searchParams.get('mode') === 'scavenge_mass') {
           body = massScreen([1, 2].map(village_id => ({ village_id, unit_counts_home: { spear: 50, light: 20 } })));
+        } else if (url.searchParams.get('mode') === 'scavenge') {
+          body = singleScreen;
         } else if (url.searchParams.get('screen') === 'map') {
           body = '<div id="map_wrap"></div><div id="map_legend"></div>';
         }
@@ -92,6 +97,14 @@ const test = base.extend({
             screen: new URL(location.href).searchParams.get('screen'),
           };
           window.eval(responses.jquery);
+          if (new URL(location.href).searchParams.get('mode') === 'scavenge') {
+            // Simulate the userscript seeing jQuery only through the game window.
+            const jq = window.jQuery.noConflict(true);
+            window.unsafeWindow = {
+              $: jq, jQuery: jq, ScriptAPI: { register() {} },
+              game_data: { ...window.game_data, units: ['spear'] },
+            };
+          }
           window.eval(responses.main);
         });
       }, {

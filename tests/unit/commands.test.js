@@ -69,19 +69,23 @@ const confirmation = [
   '<div class="village_anchor"><a href="?screen=overview">Village</a></div>',
 ].join('');
 
-async function confirmPage(t, { token = '', seconds = false, offset = 0, pending, slowControls = false } = {}) {
-  const ctx = game(t, rally + token, confirmation);
+async function confirmPage(t, { token = '', seconds = false, offset = 0, pending, slowControls = false, lateDialog = false } = {}) {
+  const ctx = game(t, lateDialog ? 'screen=map' : rally + token, lateDialog ? '' : confirmation);
   const { w, d, $, clock, run, store } = ctx;
   const start = clock.now;
   w.Timing = { getCurrentServerTime: () => (w.Date.now() + offset) / (seconds ? 1000 : 1) };
   $.get = (url, callback) => callback('<div></div>');
+  const assets = [];
   w.GM_xmlhttpRequest = req => {
-    assert.match(req.url, /\/ui\/toggleButton\.html\?_cb=\d+$/);
-    req.onload({ responseText: read('ui/toggleButton.html') });
+    const file = req.url.match(/\/(ui\/(?:toggleButton\.(?:html|css)|datePicker\.css))\?_cb=\d+$/)?.[1];
+    assert.ok(file, req.url);
+    assets.push(file);
+    req.onload({ status: 200, responseText: read(file) });
   };
   if (pending) store.pending_arrival = pending(start);
   const clicks = [];
-  d.querySelector('#troop_confirm_submit').onclick = () => clicks.push(clock.now - start);
+  const warnings = [];
+  w.console.warn = message => warnings.push(message);
   if (slowControls) {
     await clock.tickAsync(5);
     run('modules/confirmEnhancer.js');
@@ -90,6 +94,16 @@ async function confirmPage(t, { token = '', seconds = false, offset = 0, pending
   run('ui/toggleButton.js');
   run('ui/datePicker.js');
   if (!slowControls) run('modules/confirmEnhancer.js');
+  if (lateDialog) {
+    await clock.tickAsync(4000);
+    assert.deepEqual(warnings, []);
+    assert.deepEqual(assets, []);
+    d.body.innerHTML = '<div id="popup" hidden>' + confirmation + '</div>';
+    await clock.tickAsync(20);
+    assert.deepEqual(assets, []);
+    d.querySelector('#popup').hidden = false;
+  }
+  d.querySelector('#troop_confirm_submit').onclick = () => clicks.push(clock.now - start);
   await clock.tickAsync(slowControls ? 100 : 10);
   const toggle = d.querySelector('#autoSendToggle');
   assert.ok(toggle);
@@ -101,8 +115,20 @@ async function confirmPage(t, { token = '', seconds = false, offset = 0, pending
     d.querySelector('.ds-dp .apply').click();
     assert.ok(d.querySelector('#sendCountdown'));
   }
-  return { ...ctx, clicks, toggle, schedule };
+  return { ...ctx, clicks, toggle, schedule, assets };
 }
+
+test('a late map confirmation loads its styles once across dialog reopens', async t => {
+  const { d, clock, assets } = await confirmPage(t, { lateDialog: true });
+  d.querySelector('#popup').remove();
+  await clock.tickAsync(10);
+  d.body.insertAdjacentHTML('beforeend', confirmation);
+  await clock.tickAsync(10);
+  assert.ok(d.querySelector('#autoSendToggle'));
+  assert.deepEqual(assets.filter(file => file.endsWith('.css')).sort(), ['ui/datePicker.css', 'ui/toggleButton.css']);
+  assert.equal(d.querySelectorAll('head style').length, 2);
+  assert.equal(d.querySelector('link[rel="stylesheet"]'), null);
+});
 
 test('confirmation mounts both controls even if they arrive after the dialog', async t => {
   const { d } = await confirmPage(t, { slowControls: true });

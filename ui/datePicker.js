@@ -19,18 +19,13 @@ window.DATEPICKER = (function () {
     const host = (typeof container === "string") ? document.querySelector(container) : container;
     if (!host) return;
 
-    // CSS (optional: direkt hier referenzieren, sonst Manifest lädt es separat)
-    // nichts zu tun, wenn deine Loader-Strategie CSS nicht auto-lädt.
-
     // UI bauen
     const wrap = document.createElement("div");
     wrap.className = "ds-dp";
 
     wrap.innerHTML = `
-      <label>Datum</label>
-      <input id="dsDate" type="date">
-      <label>Uhrzeit</label>
-      <input id="dsTime" type="time" step="1">
+      <label>Datum <input id="dsDate" type="date"></label>
+      <label>Uhrzeit <input id="dsTime" type="time" step="1"></label>
       <button class="apply" type="button">Übernehmen</button>
     `;
     host.appendChild(wrap);

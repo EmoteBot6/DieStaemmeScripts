@@ -118,3 +118,22 @@ test('disabling the mass module leaves the regular toggle available', async ({ p
   await expect(page.getByRole('button', { name: 'Auto Raubzug' })).toBeVisible();
   await expect(page.locator('#ds-mass-scav-auto-box')).toHaveCount(0);
 });
+
+test('dev single scavenger fills troops and toggles automation with page-only jQuery', async ({ page, openGame }) => {
+  await openGame('screen=place&mode=scavenge&dstools_env=dev', [
+    ...ids, 'confirmEnhancerMap', 'autoSender', 'massSupportFilter', 'baseUI', 'incOrganizer', 'notification',
+  ]);
+  await page.locator('#ds_notif_ok').click();
+  const fill = page.getByRole('button', { name: 'Raubzug senden', exact: true });
+  await fill.click();
+  await expect(page.locator('.unitsInput')).toHaveValue('13');
+  await page.locator('#optPerHour').check();
+  await fill.click();
+  await expect(page.locator('.unitsInput')).toHaveValue('59');
+  const toggle = page.getByRole('button', { name: 'Auto Raubzug' });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => { document.body.dataset.botProtect = 'forced'; });
+  await expect(page.locator('#ds-botguard-banner')).toBeVisible();
+  expect(await page.evaluate(() => window.DSScavenger.computeAndFillNext())).toBe(-1);
+});

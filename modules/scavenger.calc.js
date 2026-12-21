@@ -7,7 +7,7 @@
 // @run-at       document-idle
 // ==/UserScript==
 
-/* global game_data, $, jQuery */
+/* global game_data, unsafeWindow, $, jQuery */
 (function () {
   'use strict';
 
@@ -90,7 +90,9 @@
   function getTroopAmount() {
     const troopObject = [];
     let value = 0;
-    (game_data.units || []).forEach(unit => {
+    const units = (typeof unsafeWindow !== 'undefined' && unsafeWindow?.game_data?.units) ||
+      (typeof game_data !== 'undefined' && game_data?.units) || [];
+    units.forEach(unit => {
       if (unit !== 'ram' && unit !== 'catapult' && unit !== 'spy') {
         value += 1;
       }
