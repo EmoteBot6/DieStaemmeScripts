@@ -167,10 +167,12 @@
     $qc.append(html);
 
     $qc.find('.inc-org-btn').on('click', function () {
+      if (window.DS_BotGuard?.isActive()) return;
       const idx = Number(this.dataset.idx);
       const name = buttonNames[idx];
 
       $(line).find('.rename-icon').click();
+      if (window.DS_BotGuard?.isActive()) return;
 
       const $input = $(line).find('input[type=text]');
       if (name.includes('|')) $input.val($input.val() + name);

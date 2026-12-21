@@ -493,9 +493,11 @@ function bindCallControls(needWood, needStone, needIron, needsAny) {
     btn.dataset.bound = '1';
     btn.addEventListener('click', (e)=>{
         e.preventDefault();
+        if (window.DS_BotGuard?.isActive()) return;
         const sel = document.getElementById('xd_call_group');
         const groupId = sel ? sel.value : '0';
         const doRequest = (restoreId) => {
+            if (window.DS_BotGuard?.isActive()) return;
             marketGroupCache.selectedId = groupId;
             requestResourcesFromGroup({
                 wood: parseInt(btn.dataset.needWood || '0', 10),
@@ -607,6 +609,7 @@ function requestResourcesFromGroup({ wood, stone, iron, groupId, restoreGroupId 
         const targetId = game_data.village.id;
         let idx = 0;
         const sendNext = () => {
+            if (window.DS_BotGuard?.isActive()) return;
             if (idx >= launches.length) {
                 UI.SuccessMessage("Rohstoffe angefordert.", 4000);
                 incomingCache.ts = 0;
@@ -627,17 +630,19 @@ function requestResourcesFromGroup({ wood, stone, iron, groupId, restoreGroupId 
                 { ajaxaction: "map_send", village: l.villageId },
                 { target_id: targetId, wood: l.wood, stone: l.stone, iron: l.iron },
                 function (resp) {
+                    if (window.DS_BotGuard?.isActive()) return;
                     if (resp && resp.error) {
                         UI.ErrorMessage(resp.error, 4000);
                     }
                     // small delay to avoid server spam
-                    window.setTimeout(sendNext, 200);
+                    setTimeout(sendNext, 200);
                 },
                 false
             );
         };
         sendNext();
     }).fail(()=>{
+        if (window.DS_BotGuard?.isActive()) return;
         UI.ErrorMessage("Markt-Seite konnte nicht geladen werden.", 4000);
     });
 }
@@ -716,7 +721,7 @@ function fetchIncomingForVillage() {
                     success: (resp) => {
                         const doc = parser.parseFromString(resp, "text/html");
                         parseIncoming(doc);
-                        window.setTimeout(function () {
+                        setTimeout(function () {
                             ajaxRequest(urls);
                         }, 200);
                     },
@@ -747,6 +752,7 @@ function initSettingsHelper() {
         buildConf: null,
  
         loadSettings(type) {
+            if (window.DS_BotGuard?.isActive()) return;
             const settingUrls = {
                 server: {
                     path: 'server_settings_',

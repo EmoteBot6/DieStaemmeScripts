@@ -843,7 +843,7 @@ win.TWLD_data = [
 
 		// handles the onClick event
 		clickHandler: function (x, y, event) {
-			if (!this.enabled) {
+			if (!this.enabled || window.DS_BotGuard?.isActive()) {
 				this.map.mapHandler._onClick(x, y, event);
 			} else if (this.UI.selected == undefined) {
 				UI.ErrorMessage("Select Group");
@@ -2272,6 +2272,7 @@ win.TWLD_data = [
 	// hotkeys
 	(function () {
 		$(document).on("keypress", function (e) {
+			if (window.DS_BotGuard?.isActive()) return;
 			switch (String.fromCharCode(e.which)) {
 				case addLineHotkey:
 					if (!TWLineDrawer.enabled) return;

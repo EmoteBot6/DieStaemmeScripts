@@ -195,6 +195,7 @@
     }
 
     const seen = await getSeenToken();
+    if (window.DS_BotGuard?.isActive()) return;
     LOG("version=", SCRIPT_VERSION, "seenToken=", seen);
 
     if (seen === TOKEN) {

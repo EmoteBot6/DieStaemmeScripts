@@ -232,6 +232,7 @@ function storeCommandType(tr) {
 
   if (addValueChangeListener) {
     addValueChangeListener("auto_close_signal", (name, oldVal, newVal, remote) => {
+      if (window.DS_BotGuard?.isActive()) return;
       if (!newVal) return;
 
       const { token, delayMs, status } = newVal;
@@ -258,7 +259,7 @@ function storeCommandType(tr) {
 
 
   function triggerSend(tr, rowId) {
-    if (!autoEnabled) return;
+    if (!autoEnabled || window.DS_BotGuard?.isActive()) return;
 
     const a = findSendAnchor(tr);
     if (!a) return;
@@ -271,6 +272,7 @@ function storeCommandType(tr) {
     // NEW (MINIMAL): commandType für autoSender speichern
     storeCommandType(tr);
 
+    if (window.DS_BotGuard?.isActive()) return;
     openAutoTab(a.href, token);
 
     tr.style.outline = "2px solid limegreen";

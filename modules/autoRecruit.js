@@ -117,10 +117,12 @@
       if (Number.isSafeInteger(value) && value > 0) forms.add(input.form);
     }
     for (const { input, key } of fields) {
+      if (window.DS_BotGuard?.isActive()) return [];
       if (!forms.has(input.form)) continue;
       const value = preset[key];
       input.value = Number.isSafeInteger(value) && value > 0 ? String(value) : '';
       for (const type of ['input', 'keyup', 'change']) {
+        if (window.DS_BotGuard?.isActive()) return [];
         input.dispatchEvent(new Event(type, { bubbles: true }));
       }
     }
@@ -142,6 +144,7 @@
     toggleButton.setAttribute('aria-pressed', String(recruitingEnabled));
 
     toggleButton.addEventListener('click', () => {
+      if (window.DS_BotGuard?.isActive()) return;
       recruitingEnabled = !recruitingEnabled;
       localStorage.setItem('recruitingEnabled', JSON.stringify(recruitingEnabled));
       toggleButton.textContent = recruitingEnabled ? 'Recruiting: ON' : 'Recruiting: OFF';

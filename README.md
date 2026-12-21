@@ -29,6 +29,16 @@ Die farbigen Linien folgen den Feldgrenzen. Alle Felder innerhalb einer Linie si
 
 ---
 
+## Bot-Schutz
+
+Sobald DS-Tools einen Bot-Schutz erkennt, stoppt es die Automatik in den geöffneten Spiel- und Planer-Tabs. Das gilt auch für Hinweise im Questlog. Eine gewöhnliche „Neu“-Quest löst keinen Stopp aus.
+
+Schließe die Prüfung selbst ab. **Lade danach jeden Tab neu, in dem DS-Tools wieder laufen soll.** Das Schließen des Hinweises startet keine Automatik. Ausstehende Klicks und Timer werden verworfen. Bereits an das Spiel übermittelte Befehle kann DS-Tools nicht zurückholen.
+
+Aktiviere unter **DS-Tools** die Option **Discord bei Angriffen und Bot-Schutz benachrichtigen** und speichere deine Webhook-URL. Der Tab mit dem Bot-Schutz sendet die Warnung sofort und einmal pro Seite, auch wenn die Prüfung schon beim Laden erscheint. Die übrigen Tabs stoppen ohne zusätzliche Meldung. Bei ausgeschaltetem Modul oder fehlender URL stoppt DS-Tools ebenfalls.
+
+---
+
 ## Benachrichtigungen
 
 Das Projekt unterstützt **Discord-Webhooks**, z. B. zum Senden von Benachrichtigungen bei bestimmten Spielereignissen (Inc-Reminder etc.).

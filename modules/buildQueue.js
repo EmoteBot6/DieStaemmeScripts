@@ -385,6 +385,7 @@
 
     // Start (gated loop)
     $b.on('click', '#tkk-start', async function () {
+      if (window.DS_BotGuard?.isActive()) return;
       this.disabled = true; disableStart = true;
       startRunLoop(); // start the gated run loop
     });
@@ -403,7 +404,9 @@
 
   // --- Core bot (BOT-SCHUTZ SAFE) -------------------------------------------
   function click($el) {
-    guardAction(() => { try { $el.mousedown().click().mouseup(); } catch {} });
+    if (!guardAction(() => $el.mousedown())) return;
+    if (!guardAction(() => $el.click())) return;
+    guardAction(() => $el.mouseup());
   }
 
   function handleFreeComplete() {

@@ -271,6 +271,7 @@
             return e;
         });
 
+        if (window.DS_BotGuard?.isActive()) return;
         let fromVillage = selectedVillages[0],
             toVillage = selectedVillages[1];
 
@@ -318,6 +319,7 @@
     };
 
     const onClickOverride = (x, y, event) => {
+        if (window.DS_BotGuard?.isActive()) return false;
         const TW = getTW();
         if (!TW || !TW.villages) return false;
 
@@ -341,7 +343,8 @@
             }
 
             if (selectedVillages.length === 2) {
-                await buildResultTable();
+                try { await buildResultTable(); }
+                catch (error) { if (error.name !== "AbortError") throw error; }
             }
         })(x, y);
 
@@ -381,6 +384,7 @@
 
     // --- Hotkey toggle (x) ---------------------------------------------------
     win.document.addEventListener("keydown", ev => {
+        if (window.DS_BotGuard?.isActive()) return;
         if (ev.isComposing || ev.key !== "x") return;
 
         const TW = getTW();

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SpeckMichs Die Stämme Tool Collection
 // @namespace    https://github.com/EmoteBot6
-// @version      3.6.0
+// @version      3.6.2
 // @description  Erweitert die Die Stämme Erfahrung mit einigen Tools und Skripten
 // @author       SpeckMich
 // @connect      raw.githubusercontent.com
@@ -17,6 +17,7 @@
 // @grant        GM_xmlhttpRequest
 // @grant        GM.setValue
 // @grant        GM.getValue
+// @grant        GM_getValue
 // @grant        GM.addValueChangeListener
 // @grant        GM_openInTab
 // @grant        GM_registerMenuCommand
@@ -38,132 +39,266 @@
     },
   };
 
-  // --- Global BotGuard (top-level hard stop) -----------------------------------
+  // --- Global BotGuard -------------------------------------------------------
+  if (window.__DS_BOOTSTRAPPED__ || window.DS_BotGuard) return;
+  // A protected page never loads a manifest. The alert must be available
+  // before the very first scan, independently of the module loader.
+  const ENV_KEY = "dsToolsEnv";
+  const DEFAULT_ENV = "prod";
+  const MANIFEST_URLS = {
+    prod: "https://raw.githubusercontent.com/EmoteBot6/DieStaemmeScripts/master/config/manifest.prod.json",
+    dev: "http://localhost:8123/config/manifest.dev.json",
+  };
+  const PREFS_KEY = "dsToolsModulePrefsV2";
+  const USER_SETTINGS_KEY = "dsToolsUserSettings";
+  const LEGACY_PREFS_KEY = "dsToolsModulePrefs";
+  let discordEnabled;
+  const notifyBotGuard = createBotGuardNotifier();
+
   const DS_BotGuard = (() => {
-    const D = document;
+    const markers = [
+      '[id*="bot_protect" i]', '[class*="bot_protect" i]',
+      '[id*="bot-protect" i]', '[class*="bot-protect" i]',
+      '[id*="botprotect" i]', '[class*="botprotect" i]',
+      '[id*="bot_check" i]', '[class*="bot_check" i]', '[id*="bot-check" i]', '[class*="bot-check" i]',
+      '[id*="botcheck" i]', '[class*="botcheck" i]',
+      '[id*="captcha" i]', '[class*="captcha" i]', ".cf-turnstile",
+      'iframe[src*="captcha" i]', 'iframe[src*="challenges.cloudflare.com" i]',
+    ].join(",");
+    const prompts = [
+      ".questlog", "#questlog", "#questlog_new", ".quest", ".popup_box", ".popup_box_content",
+      ".popup_content", ".ui-dialog", '[role="dialog"]', "dialog", "#content_value h2",
+      '[id^="popup_box_"]', '[role="alert"]:not(#ds-botguard-banner)',
+    ].join(",");
+    const warning = /bot[\s_-]*(?:schutz|protect|check|verification)|captcha|cloudflare[\s_-]*turnstile/i;
+    const hintAttrs = ["title", "data-title", "data-tooltip", "aria-label", "alt", "onclick", "href", "src", "style"];
+    const hints = hintAttrs.map(name => "[" + name + "]").join(",");
 
-    const SELECTORS = [
-      ".bot-protection-row",
-      ".bot-protection-blur",
-      "#content_value .captcha",
-    ];
+    function visible(el) {
+      // Fixed-position badges and empty CAPTCHA placeholders can have no offsetParent.
+      if (el.closest("[hidden]")) return false;
+      const style = getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") return false;
+      return el.getClientRects().length > 0;
+    }
 
-    const isVisible = (el) =>
-      !!el &&
-      (el.offsetParent !== null || el.getBoundingClientRect().height > 0);
-    const anyVisible = () => {
-      for (const sel of SELECTORS) {
-        const nodes = D.querySelectorAll(sel);
-        for (const n of nodes) if (isVisible(n)) return true;
+    function hasHint(el) {
+      return hintAttrs.some(name => warning.test(el.getAttribute(name) || ""));
+    }
+
+    function detected() {
+      for (const el of document.querySelectorAll("[data-bot-protect], [data-bot-protection]")) {
+        for (const value of [el.dataset.botProtect, el.dataset.botProtection]) {
+          if (value != null && !/^(?:0|false|off|none|disabled|inactive)$/i.test(value.trim())) return true;
+        }
+      }
+      for (const el of document.querySelectorAll(markers)) {
+        if (visible(el)) return true;
+      }
+      // #new_quest ("Neu") is also present on ordinary pages. Only stop for
+      // an actual protection prompt, including icon-only questlog entries.
+      for (const el of document.querySelectorAll(prompts)) {
+        const text = el.textContent;
+        if ((hasHint(el) || (warning.test(text) && warning.test(el.innerText ?? text))) && visible(el)) return true;
+        for (const child of el.querySelectorAll(hints)) {
+          if (hasHint(child) && visible(child)) return true;
+        }
       }
       return false;
+    }
+
+    const LS_KEY = "ds_tools_bot_active";
+    const GM_KEY = "dsToolsBotGuard";
+    const source = crypto.randomUUID();
+    const listeners = new Set();
+    let local = false;
+    let stopped = false;
+    let channel;
+    try { channel = new BroadcastChannel("ds-tools-botguard"); } catch {}
+
+    function mountBanner() {
+      if (!document.body || document.getElementById("ds-botguard-banner")) return;
+      const div = document.createElement("div");
+      div.id = "ds-botguard-banner";
+      div.role = "alert";
+      div.style.cssText =
+        "position:fixed;left:12px;bottom:12px;z-index:99999;padding:8px 10px;border-radius:10px;background:#b91c1c;color:#fff;font:12px/1.35 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.25);pointer-events:none";
+      div.textContent = "Bot-Schutz erkannt – DS-Tools gestoppt. Nach der Prüfung Seite neu laden.";
+      document.body.appendChild(div);
+    }
+
+    // One-way stop for this document. Removing the prompt only withdraws
+    // this page's warning for future loads. It never restarts existing tabs.
+    function stop() {
+      if (stopped) return;
+      stopped = true;
+      for (const fn of listeners) {
+        try { fn(true); } catch (error) { console.warn("[DS-Tools] BotGuard", error); }
+      }
+      listeners.clear();
+      mountBanner();
+      for (const panel of document.querySelectorAll(
+        "#ds-panel-container, #dsu_auto_sender_panel, #twf_auto_sender_panel, #ds-tools-settings, " +
+        "#tkk-queue, #rb_panel, #rs_container, #autoSendToggle"
+      )) panel.inert = true;
+    }
+
+    // Keep separate entries for simultaneous prompts. Expire orphaned entries
+    // on future loads in case a browser crash prevented pagehide cleanup.
+    const renewalMs = 60_000;
+    const sharedStorage = typeof GM !== "undefined" && typeof GM.addValueChangeListener === "function";
+    let renewal;
+    let shared = {};
+
+    function liveWarnings(state) {
+      if (state === true) {
+        // An older version wrote a single flag and a separate timestamp.
+        const stamp = Number(localStorage.getItem("ds_tools_bot_stamp")) || Date.now();
+        return stamp + 3 * renewalMs > Date.now() ? { legacy: stamp + 3 * renewalMs } : {};
+      }
+      return Object.fromEntries(Object.entries(state || {}).filter(([, until]) =>
+        until === true || until > Date.now()));
+    }
+
+    function readLocal() {
+      try { return liveWarnings(JSON.parse(localStorage.getItem(LS_KEY))); }
+      catch { return {}; }
+    }
+
+    function publish(active) {
+      const current = readLocal();
+      shared = liveWarnings(shared);
+      if (active) {
+        current[source] = shared[source] = Date.now() + 3 * renewalMs;
+      } else {
+        delete current[source];
+        delete shared[source];
+      }
+      try { localStorage.setItem(LS_KEY, JSON.stringify(Object.keys(current).length ? current : false)); } catch {}
+      try { channel?.postMessage({ type: "botguard", source, active }); } catch {}
+      if (sharedStorage) {
+        try {
+          Promise.resolve(GM.setValue(GM_KEY, { ...shared })).catch(error =>
+            console.warn("[DS-Tools] BotGuard sync", error));
+        } catch (error) { console.warn("[DS-Tools] BotGuard sync", error); }
+      }
+    }
+
+    function setLocal(next) {
+      if (next === local) return;
+      local = next;
+      clearInterval(renewal);
+      if (local) {
+        stop();
+        // A remote stop may already have fired the cleanup callbacks. Only
+        // an actual warning on this page is responsible for a Discord alert.
+        notifyBotGuard();
+        renewal = setInterval(() => publish(true), renewalMs);
+      }
+      publish(local);
+    }
+
+    let suspended = false;
+    function scan() {
+      if (suspended) return;
+      setLocal(detected());
+      if (stopped) mountBanner();
+    }
+
+    function checkMutations(records) {
+      // Ignore plain countdown text outside prompts. Never throttle insertions
+      // or attribute changes, even when they arrive in consecutive microtasks.
+      if (records.some(record => {
+        if (record.type === "attributes") return true;
+        if (record.type === "childList" &&
+            [...record.addedNodes, ...record.removedNodes].some(node => node.nodeType === 1)) return true;
+        const el = record.type === "characterData" ? record.target.parentElement : record.target;
+        return el?.closest?.(prompts + ",style");
+      })) scan();
+    }
+    const observer = new MutationObserver(checkMutations);
+    observer.observe(document, {
+      childList: true, subtree: true, characterData: true, attributes: true,
+      attributeFilter: ["data-bot-protect", "data-bot-protection", "id", "class", "hidden",
+        "role", "open", ...hintAttrs],
+    });
+
+    function checkLocalStorage(value = null) {
+      if (stopped) return;
+      if (value) {
+        try { if (Object.keys(liveWarnings(JSON.parse(value))).length) stop(); } catch {}
+      }
+      if (Object.keys(readLocal()).length) stop();
+    }
+    window.addEventListener("storage", event => {
+      if (event.key === LS_KEY) checkLocalStorage(event.newValue);
+    });
+    if (channel) channel.onmessage = ({ data }) => {
+      if (data?.type === "botguard" && data.active) stop();
     };
 
-    // cross-tab state
-    const LS_KEY = "ds_tools_bot_active";
-    const LS_STAMP = "ds_tools_bot_stamp";
-    let bc = null;
-    try {
-      bc = new BroadcastChannel("ds-tools-botguard");
-    } catch {}
-
-    // initial state (prefer persisted)
-    let active = false;
-    try {
-      active = JSON.parse(localStorage.getItem(LS_KEY) || "false");
-    } catch {}
-    if (!active) active = anyVisible();
-
-    const listeners = new Set();
-
-    function broadcast(next) {
+    // GM storage also reaches the external planners and other game worlds.
+    async function watchShared() {
+      if (!sharedStorage) return;
+      let changed = false;
+      function receive(value) {
+        shared = liveWarnings(value);
+        if (Object.keys(shared).length) stop();
+        if (local && !shared[source]) publish(true);
+      }
       try {
-        localStorage.setItem(LS_KEY, JSON.stringify(!!next));
-        localStorage.setItem(LS_STAMP, String(Date.now())); // force storage event
-      } catch {}
-      if (bc)
-        try {
-          bc.postMessage({ type: "botguard", active: !!next });
-        } catch {}
-    }
-
-    function emit(next) {
-      if (next === active) return;
-      active = next;
-      broadcast(active);
-      for (const fn of listeners) {
-        try {
-          fn(active);
-        } catch {}
+        await GM.addValueChangeListener(GM_KEY, (_, old, value) => {
+          changed = true;
+          receive(value);
+        });
+        const initial = await GM.getValue(GM_KEY, {});
+        if (!changed) receive(initial);
+      } catch (error) {
+        console.warn("[DS-Tools] BotGuard sync", error);
       }
-      // intentionally silent: avoid console noise on BotGuard state flips
     }
 
-    // Observe DOM for appearing/disappearing protection
-    let t = 0;
-    const mo = new MutationObserver(() => {
-      const now = performance.now();
-      if (now - t < 100) return; // throttled
-      t = now;
-      emit(anyVisible());
+    scan();
+    checkLocalStorage();
+    const ready = watchShared();
+    window.addEventListener("pagehide", () => {
+      suspended = true;
+      setLocal(false);
     });
-    mo.observe(D.documentElement, {
-      childList: true,
-      subtree: true,
-      attributes: true,
+    window.addEventListener("pageshow", () => {
+      suspended = false;
+      checkLocalStorage();
+      scan();
     });
-
-    // React to other tabs
-    window.addEventListener("storage", (e) => {
-      if (e.key === LS_KEY || e.key === LS_STAMP) {
-        const val = JSON.parse(localStorage.getItem(LS_KEY) || "false");
-        if (val !== active) emit(!!val);
-      }
-    });
-    if (bc)
-      bc.onmessage = (e) => {
-        if (e?.data?.type === "botguard") emit(!!e.data.active);
-      };
-
-    // Optional banner
-    function mountBanner() {
-      if (D.getElementById("ds-botguard-banner")) return;
-      const div = D.createElement("div");
-      div.id = "ds-botguard-banner";
-      div.style.cssText =
-        "position:fixed;left:12px;bottom:12px;z-index:99999;padding:8px 10px;border-radius:10px;background:#b91c1c;color:#fff;font:12px/1.35 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.25)";
-      div.textContent =
-        "Bot-Schutz aktiv – DS-Tools pausiert. Bitte Prüfung abschließen.";
-      D.body.appendChild(div);
+    window.addEventListener("resize", scan);
+    window.addEventListener("load", scan);
+    document.addEventListener("visibilitychange", scan);
+    for (const event of ["transitionstart", "transitionend", "animationstart", "animationend"]) {
+      document.addEventListener(event, scan, true);
     }
-    function unmountBanner() {
-      const el = D.getElementById("ds-botguard-banner");
-      if (el) el.remove();
-    }
-    if (active) mountBanner();
 
     return {
-      isActive: () => active,
-      onChange: (fn) => {
-        listeners.add(fn);
+      ready,
+      isActive() {
+        // A click can follow a DOM change in the very same JavaScript task,
+        // before the observer's callback runs.
+        if (!stopped) checkMutations(observer.takeRecords());
+        checkLocalStorage();
+        return stopped;
+      },
+      isLocal: () => local,
+      onChange(fn) {
+        if (stopped) fn(true);
+        else listeners.add(fn);
         return () => listeners.delete(fn);
       },
-      mountBanner,
-      unmountBanner,
     };
   })();
 
-  // Expose for modules / external helpers
   window.DS_BotGuard = DS_BotGuard;
 
-  // --- BotGuard -> Discord notification (safe even while BotGuard is active) ---
-  (function setupBotGuardDiscordNotifier() {
-    // prevent double-install (e.g. if a separate module also exists)
-    if (window.__DS_BOTGUARD_NOTIFIER_INSTALLED__) return;
-    window.__DS_BOTGUARD_NOTIFIER_INSTALLED__ = true;
-
-    const USER_SETTINGS_KEY = "dsToolsUserSettings";
-    let sentThisPage = false;
+  function createBotGuardNotifier() {
+    let attempted = false;
 
     const getWorld = () => {
       try {
@@ -219,185 +354,268 @@
       return cached || "Unbekannt";
     };
 
-    async function getWebhookUrl() {
-      try {
-        // prefer loaded settings if available, otherwise read directly from storage
-        const fromWindow =
-          window.DS_USER_SETTINGS && window.DS_USER_SETTINGS.incWebhookURL
-            ? String(window.DS_USER_SETTINGS.incWebhookURL).trim()
-            : "";
-        if (fromWindow) return fromWindow;
-
-        if (typeof GM === "undefined" || typeof GM.getValue !== "function")
-          return "";
-        const s = await GM.getValue(USER_SETTINGS_KEY, {});
-        return s && s.incWebhookURL ? String(s.incWebhookURL).trim() : "";
-      } catch {
-        return "";
-      }
-    }
-
-    function hasAlreadyNotified() {
-      if (sentThisPage) return true;
-      if (window.__DS_BOTGUARD_NOTIFIED__) return true;
-      return false;
-    }
-
-    function markNotified() {
-      sentThisPage = true;
-      window.__DS_BOTGUARD_NOTIFIED__ = true;
-    }
-
-    async function notifyBotGuard() {
-      if (hasAlreadyNotified()) return;
-
-      const webhook = await getWebhookUrl();
-      if (!webhook) return;
-
-      markNotified();
-
-      const payload = {
-        content: `\u26a0\ufe0f Bot-Schutz erkannt!\nWorld: ${getWorld()}\nSpieler: ${getPlayer()}\nZeit: ${new Date().toLocaleString(
-          "de-DE"
-        )}`,
+    function configuredWebhook(settings, prefs, legacy, env) {
+      // Mirror the disabled-by-default global entry when startup is blocked.
+      const manifest = MANIFEST_URLS[env] || MANIFEST_URLS.prod;
+      const entry = {
+        id: "incReminder", defaultEnabled: false,
+        url: new URL("../modules/incReminder.js", manifest).href,
       };
+      return moduleEnabled(entry, prefs, legacy) ? settings?.incWebhookURL : "";
+    }
 
-      // GM_xmlhttpRequest is safer in userscripts (CORS), but fetch works for Discord webhooks too.
-      try {
-        if (typeof GM_xmlhttpRequest === "function") {
+    function webhook() {
+      // Read the current switch and URL synchronously where supported, even
+      // on a forced challenge before the first module or settings load.
+      if (typeof GM_getValue === "function") {
+        try {
+          const prefs = GM_getValue(PREFS_KEY, {});
+          if (Object.hasOwn(prefs, "incReminder")) {
+            return prefs.incReminder === true ? GM_getValue(USER_SETTINGS_KEY, {}).incWebhookURL : "";
+          }
+          return configuredWebhook(
+            GM_getValue(USER_SETTINGS_KEY, {}), prefs,
+            GM_getValue(LEGACY_PREFS_KEY, {}), GM_getValue(ENV_KEY, DEFAULT_ENV)
+          );
+        } catch { /* Fall through to the cached settings or the async API. */ }
+      }
+      if (discordEnabled !== undefined) {
+        return discordEnabled ? window.DS_USER_SETTINGS?.incWebhookURL : "";
+      }
+      // Async-only managers on a protected first load need just local storage.
+      return Promise.all([
+        GM.getValue(USER_SETTINGS_KEY, {}), GM.getValue(PREFS_KEY, {}),
+        GM.getValue(LEGACY_PREFS_KEY, {}), GM.getValue(ENV_KEY, DEFAULT_ENV),
+      ]).then(values => configuredWebhook(...values));
+    }
+
+    function failed() {
+      // Never log a webhook URL or its token.
+      const banner = document.getElementById("ds-botguard-banner");
+      if (banner) banner.textContent += " Discord-Warnung konnte nicht zugestellt werden.";
+      console.warn("[DS-Tools] Discord-Warnung konnte nicht zugestellt werden.");
+    }
+
+    function send(url) {
+      url = String(url || "").trim();
+      if (!url) return;
+      const data = JSON.stringify({
+        content: `⚠️ Bot-Schutz erkannt! DS-Tools gestoppt.\nWelt: ${getWorld()}\nSpieler: ${getPlayer()}\nZeit: ${new Date().toLocaleString("de-DE")}`,
+        allowed_mentions: { parse: [] },
+      });
+      const headers = { "Content-Type": "application/json" };
+      // The alert deliberately uses the native transport outside the module
+      // cancellation queue. It never waits for the incoming-attack poll.
+      if (typeof GM_xmlhttpRequest === "function") {
+        try {
           GM_xmlhttpRequest({
-            method: "POST",
-            url: webhook,
-            headers: { "Content-Type": "application/json" },
-            data: JSON.stringify(payload),
+            method: "POST", url, headers, data, timeout: 10000,
+            onload: response => {
+              if (response.status < 200 || response.status >= 300) failed();
+            },
+            onabort: failed, onerror: failed, ontimeout: failed,
           });
           return;
-        }
-      } catch {}
-
-      try {
-        fetch(webhook, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        }).catch(() => {});
-      } catch {}
-    }
-
-    // fire immediately if we loaded while BotGuard is already on
-    if (DS_BotGuard.isActive()) notifyBotGuard();
-    DS_BotGuard.onChange((active) => {
-      if (active) notifyBotGuard();
-    });
-  })();
-
-  // --- Global pause helpers for modules ---------------------------------------
-  window.DSGuards = (() => {
-    const timers = new Set(); // track active timers for cleanup
-
-    function nowPlusJitter(ms, jitterRange) {
-      if (!jitterRange) return ms;
-      const [minJ, maxJ] = jitterRange;
-      const j = Math.floor(Math.random() * (maxJ - minJ + 1)) + minJ;
-      return ms + j;
-    }
-
-    function guardAction(fn) {
-      if (DS_BotGuard?.isActive()) return false;
-      try {
-        fn();
-        return true;
-      } catch (e) {
-        console.error(e);
-        return false;
+        } catch { /* No request started. Fall back to the browser. */ }
       }
+      fetch(url, { method: "POST", headers, body: data, keepalive: true })
+        .then(response => { if (!response.ok) failed(); }, failed);
     }
 
-    function gateInterval(
-      fn,
-      baseMs,
-      { jitter = null, requireVisible = false } = {}
-    ) {
-      let id = null;
+    return function notifyBotGuard() {
+      if (attempted) return;
+      attempted = true;
+      try {
+        const url = webhook();
+        if (url?.then) url.then(send).catch(failed);
+        else send(url);
+      } catch {
+        failed();
+      }
+    };
+  }
 
-      const start = () => {
-        if (id) return;
-        const tick = () => {
-          if (DS_BotGuard?.isActive()) return; // paused
-          if (requireVisible && document.hidden) return; // optional niceness
-          try {
-            fn();
-          } catch (e) {
-            console.error(e);
-          }
+  // --- Global stop helpers for modules ----------------------------------------
+  const blocked = () => DS_BotGuard.isActive();
+
+  function guardAction(fn) {
+    if (blocked()) return false;
+    try {
+      fn();
+      // The action itself can synchronously open the protection prompt.
+      return !blocked();
+    } catch (e) {
+      console.error(e);
+      return false;
+    }
+  }
+
+  // Bind these only in the loader's eval scope. The game and the protection
+  // dialog must retain their own timers, observers and network functions.
+  const timeouts = new Set();
+  const intervals = new Set();
+  const frames = new Set();
+  const observers = new Set();
+  const pendingRequests = new Set();
+  const controller = new AbortController();
+  DS_BotGuard.onChange(active => {
+    if (!active) return;
+    controller.abort();
+    for (const observer of observers) observer.disconnect();
+    for (const id of timeouts) clearTimeout(id);
+    timeouts.clear();
+    for (const id of intervals) clearInterval(id);
+    intervals.clear();
+    for (const id of frames) cancelAnimationFrame(id);
+    frames.clear();
+    for (const cancel of pendingRequests) {
+      try { cancel(); } catch {}
+    }
+    pendingRequests.clear();
+  });
+
+  function moduleTimeout(fn, ms, ...args) {
+    if (blocked()) return;
+    const id = setTimeout(() => {
+      if (timeouts.delete(id) && !blocked()) fn(...args);
+    }, ms);
+    timeouts.add(id);
+    return id;
+  }
+
+  function cancelTimeout(id) {
+    if (timeouts.delete(id)) clearTimeout(id);
+  }
+
+  function moduleInterval(fn, ms, ...args) {
+    if (blocked()) return;
+    const id = setInterval(() => {
+      if (!blocked()) fn(...args);
+    }, ms);
+    intervals.add(id);
+    return id;
+  }
+
+  function cancelInterval(id) {
+    if (intervals.delete(id)) clearInterval(id);
+  }
+
+  function moduleFrame(fn) {
+    if (blocked()) return;
+    const id = requestAnimationFrame(time => {
+      if (frames.delete(id) && !blocked()) fn(time);
+    });
+    frames.add(id);
+    return id;
+  }
+
+  function gateTimeout(fn, delayMs) {
+    const id = moduleTimeout(() => guardAction(fn), delayMs);
+    return () => cancelTimeout(id);
+  }
+
+  function gateInterval(fn, baseMs, { jitter, requireVisible = false } = {}) {
+    const [min, max] = jitter || [0, 0];
+    const ms = jitter ? baseMs + min + Math.floor(Math.random() * (max - min + 1)) : baseMs;
+    const id = moduleInterval(() => {
+      if (!requireVisible || !document.hidden) guardAction(fn);
+    }, ms);
+    return () => cancelInterval(id);
+  }
+
+  window.DSGuards = { gateInterval, gateTimeout, guardAction };
+
+  class ModuleObserver extends MutationObserver {
+    constructor(fn) {
+      super((records, observer) => {
+        if (!blocked()) fn(records, observer);
+      });
+    }
+
+    observe(target, options) {
+      if (blocked()) return;
+      super.observe(target, options);
+      observers.add(this);
+    }
+
+    disconnect() {
+      observers.delete(this);
+      super.disconnect();
+    }
+  }
+
+  // Cancel even when a manager cannot abort the underlying transport. A late
+  // callback from an interrupted request must not start another action.
+  function guardedRequest(options) {
+    if (blocked()) return options.onabort?.();
+    let request;
+    const cancel = () => {
+      if (!pendingRequests.delete(cancel)) return;
+      try { request?.abort?.(); } finally { options.onabort?.(); }
+    };
+    const guarded = { ...options };
+    for (const name of ["onload", "onerror", "ontimeout", "onabort"]) {
+      guarded[name] = response => {
+        if (!blocked() && pendingRequests.delete(cancel)) options[name]?.(response);
+      };
+    }
+    pendingRequests.add(cancel);
+    try {
+      request = GM_xmlhttpRequest(guarded);
+      return request;
+    } catch (error) {
+      pendingRequests.delete(cancel);
+      throw error;
+    }
+  }
+
+  async function moduleFetch(url, options) {
+    if (blocked()) throw new DOMException("Bot-Schutz", "AbortError");
+    return fetch(url, { ...options, signal: controller.signal });
+  }
+
+  // Use the page's jQuery for DOM operations. Track only requests initiated
+  // by DS-Tools, leaving the game's requests and challenge callbacks alone.
+  function moduleJQuery(jq) {
+    if (typeof jq !== "function") return jq;
+    const scoped = Object.setPrototypeOf((...args) => jq(...args), jq);
+    for (const method of ["ajax", "get", "post", "getScript"]) {
+      scoped[method] = (...args) => {
+        if (blocked()) return jq.Deferred().promise();
+        const wrap = fn => function (...params) {
+          if (!blocked()) return fn.apply(this, params);
         };
-        id = setInterval(tick, nowPlusJitter(baseMs, jitter));
-        timers.add(id);
-      };
-
-      const stop = () => {
-        if (!id) return;
-        clearInterval(id);
-        timers.delete(id);
-        id = null;
-      };
-
-      const ensure = (active) => (active ? stop() : start());
-      ensure(DS_BotGuard?.isActive());
-      const unsubscribe = DS_BotGuard.onChange(ensure);
-      const onVisibilityChange = () => {
-        if (document.hidden) stop();
-        else if (!DS_BotGuard?.isActive()) start();
-      };
-      if (requireVisible) document.addEventListener("visibilitychange", onVisibilityChange);
-
-      return () => {
-        unsubscribe();
-        document.removeEventListener("visibilitychange", onVisibilityChange);
-        stop();
-      };
-    }
-
-    function gateTimeout(fn, delayMs) {
-      // schedules once; if Bot-Schutz is active when due, it silently skips
-      const id = setTimeout(() => {
-        timers.delete(id);
-        if (DS_BotGuard?.isActive()) return;
-        try {
-          fn();
-        } catch (e) {
-          console.error(e);
+        if (typeof args[0] === "object") {
+          const settings = { ...args[0] };
+          for (const key of ["success", "error", "complete"]) {
+            if (typeof settings[key] === "function") settings[key] = wrap(settings[key]);
+          }
+          args[0] = settings;
+        } else {
+          args = args.map(arg => typeof arg === "function" ? wrap(arg) : arg);
         }
-      }, delayMs);
-      timers.add(id);
-      return () => {
-        clearTimeout(id);
-        timers.delete(id);
+        const xhr = jq[method](...args);
+        if (!xhr?.abort || !xhr.always) return xhr;
+        const cancel = () => xhr.abort();
+        pendingRequests.add(cancel);
+        xhr.always(() => pendingRequests.delete(cancel));
+        return xhr;
       };
     }
+    return scoped;
+  }
 
-    // When Bot-Schutz flips on: clear all pending timeouts (and intervals via onChange)
-    DS_BotGuard?.onChange((active) => {
-      if (!active) return;
-      for (const t of Array.from(timers)) {
-        clearTimeout(t);
-        clearInterval(t);
-        timers.delete(t);
-      }
-    });
-
-    return { gateInterval, gateTimeout, guardAction };
-  })();
-
-  /** ---------------------------------------
-   *  Environments & Manifest
-   *  --------------------------------------*/
-  const ENV_KEY = "dsToolsEnv";
-  const DEFAULT_ENV = "prod";
-  const MANIFEST_URLS = {
-    prod: "https://raw.githubusercontent.com/EmoteBot6/DieStaemmeScripts/master/config/manifest.prod.json",
-    dev: "http://localhost:8123/config/manifest.dev.json",
-  };
+  function evaluateModule(code, url) {
+    const setTimeout = moduleTimeout, clearTimeout = cancelTimeout;
+    const setInterval = moduleInterval, clearInterval = cancelInterval;
+    const requestAnimationFrame = moduleFrame;
+    const MutationObserver = ModuleObserver;
+    const GM_xmlhttpRequest = guardedRequest;
+    const fetch = moduleFetch;
+    const $ = moduleJQuery(window.$), jQuery = moduleJQuery(window.jQuery);
+    // eslint-disable-next-line no-eval
+    eval(code + "\n//# sourceURL=" + url);
+  }
 
   /** ---------------------------------------
    *  Utils / Logging
@@ -431,10 +649,6 @@
   /** ---------------------------------------
    *  Preferences (per module id, fallback to url)
    *  --------------------------------------*/
-  const PREFS_KEY = "dsToolsModulePrefsV2"; // { [id:string]: boolean } ; true = enabled, false = disabled, missing = defaultEnabled
-  const USER_SETTINGS_KEY = "dsToolsUserSettings"; // freie Settings
-  const LEGACY_PREFS_KEY = "dsToolsModulePrefs"; // old url-based
-
   async function loadUserSettings() {
     return await GM.getValue(USER_SETTINGS_KEY, {});
   }
@@ -493,6 +707,13 @@
     return new Set(features.filter(feature => feature.enabled).flatMap(featureScripts));
   }
 
+  function moduleEnabled(entry, prefs, legacy) {
+    if (!entry) return false;
+    if (Object.hasOwn(prefs, entry.id)) return prefs[entry.id] === true;
+    if (Object.hasOwn(legacy, entry.url)) return legacy[entry.url] !== false;
+    return entry.defaultEnabled;
+  }
+
   async function readFeatures() {
     const [prefs, legacy] = await Promise.all([
       GM.getValue(PREFS_KEY, {}), GM.getValue(LEGACY_PREFS_KEY, {}),
@@ -504,13 +725,8 @@
       }
     }
 
-    const enabled = id => {
-      const entry = entries.get(id);
-      if (!entry) return false;
-      if (Object.hasOwn(prefs, id)) return prefs[id] === true;
-      if (Object.hasOwn(legacy, entry.url)) return legacy[entry.url] !== false;
-      return entry.defaultEnabled;
-    };
+    const enabled = id => moduleEnabled(entries.get(id), prefs, legacy);
+    if (entries.has("incReminder")) discordEnabled = enabled("incReminder");
     const bundled = new Set();
     for (const [id, group] of Object.entries(featureGroups)) {
       if (!entries.has(id)) continue;
@@ -702,8 +918,12 @@
         const total = urls.length;
 
         const next = () => {
+          if (blocked()) {
+            this._queue.length = 0;
+            return resolve();
+          }
           if (!this._queue.length && this._active === 0) return resolve();
-          while (this._active < this._concurrency && this._queue.length) {
+          while (this._active < this._concurrency && this._queue.length && !blocked()) {
             const job = this._queue.shift();
             this._active++;
             job().finally(() => {
@@ -726,18 +946,14 @@
       const urlWithCb = cacheBust(url);
 
       return new Promise((resolve) => {
-        GM_xmlhttpRequest({
+        guardedRequest({
           method: "GET",
           url: urlWithCb,
           timeout: 15000,
+          onabort: () => resolve(),
           onload: (res) => {
             try {
-              const code = res.responseText;
-              // eslint-disable-next-line no-eval
-              if (DS_BotGuard.isActive()) { return resolve(); // skip executing this module 
-                }
-
-              eval(code + "\n//# sourceURL=" + url);
+              evaluateModule(res.responseText, url);
             } catch (e) {
               log.error("Fehler beim Ausführen des Moduls:", url, e);
             } finally {
@@ -884,8 +1100,9 @@
           env === current ? " ✓" : ""
         }`,
         async () => {
+          if (blocked()) return;
           await GM.setValue(ENV_KEY, env);
-          location.reload();
+          if (!blocked()) location.reload();
         }
       );
     });
@@ -893,10 +1110,11 @@
 
   function gmFetchText(url) {
     return new Promise((resolve, reject) => {
-      GM_xmlhttpRequest({
+      guardedRequest({
         method: "GET",
         url,
         timeout: 15000,
+        onabort: () => reject(new DOMException("Bot-Schutz", "AbortError")),
         onload: (r) => {
           if (r.status >= 400) reject(new Error("HTTP " + r.status));
           else resolve(r.responseText);
@@ -955,6 +1173,7 @@
 
   async function bootstrap() {
     const env = await getEnv();
+    if (blocked()) return;
     registerEnvMenu(env);
     window.DS_ENV = env;
     window.DS_IS_DEV = env === "dev";
@@ -966,11 +1185,13 @@
     try {
       const manifestUrl = MANIFEST_URLS[env];
       const manifest = JSON.parse(await gmFetchText(cacheBust(manifestUrl)));
+      if (blocked()) return;
       modules = modulesFromManifest(manifest);
       assetsBase = manifest.assetsBase || manifest.baseUrl || "";
       panelCssUrl = (manifest.baseUrl || assetsBase) + "/ui/autoPanels.css";
       log.info(`Manifest (${env}) geladen. DS_ASSETS_BASE=`, assetsBase);
     } catch (e) {
+      if (blocked()) return;
       log.warn("Manifest laden fehlgeschlagen, nutze CONFIG.modules.", e);
     }
 
@@ -982,6 +1203,7 @@
     // Always add the topbar entry
     injectTopbarLink();
     window.DS_USER_SETTINGS = await loadUserSettings();
+    if (blocked()) return;
 
     // Route: if DS-Tools screen, render and stop
     const ctx = getContext();
@@ -995,16 +1217,19 @@
 
     // Normal: load filtered modules
     window.loadModules = async function loadModules() {
-      const moduleUrls = await resolveModuleUrls(getContext()); // await (changed)
-      if (!moduleUrls.length) return;
+      if (blocked()) return;
+      const moduleUrls = await resolveModuleUrls(getContext());
+      if (blocked() || !moduleUrls.length) return;
       const panelModule = /\/(scavenger\.auto|massScavenger|autoRecruit|farmAssistantAuto|babaFarmer|mapTravelRange)\.js(?:\?|$)/;
       if (moduleUrls.some(url => panelModule.test(url)) && !document.getElementById("ds-auto-styles")) {
         try {
           const style = document.createElement("style");
           style.id = "ds-auto-styles";
           style.textContent = await gmFetchText(cacheBust(panelCssUrl));
+          if (blocked()) return;
           document.head.appendChild(style);
         } catch (e) {
+          if (blocked()) return;
           log.warn("Auto-Panel CSS konnte nicht geladen werden", e);
         }
       }
@@ -1032,6 +1257,7 @@
 
   async function renderSettingsPage() {
     const { features, entries, legacy, prefs } = await readFeatures();
+    if (blocked()) return;
     const container = document.querySelector("#content_value") || document.body;
     const wrap = document.createElement("div");
     wrap.id = "ds-tools-settings";
@@ -1122,7 +1348,7 @@
           field.id = "ds-webhook";
           field.innerHTML = `<label for="ds-setting-incWebhookURL">Discord-Webhook-URL</label><br>
             <input id="ds-setting-incWebhookURL" type="text" class="input" autocomplete="off">
-            <div class="ds-description">Eine eingetragene URL erhält auch Meldungen zum Bot-Schutz, selbst wenn Angriffsmeldungen deaktiviert sind.</div>`;
+            <div class="ds-description">Bei aktiviertem Modul geht die Bot-Schutz-Warnung sofort an diesen Webhook. DS-Tools stoppt auch ohne Discord.</div>`;
           field.querySelector("input").value = window.DS_USER_SETTINGS.incWebhookURL || "";
           description.after(field);
         }
@@ -1157,6 +1383,7 @@
     wrap.querySelector("#ds-tools-enable-all").onclick = () => setAll(true);
     wrap.querySelector("#ds-tools-disable-all").onclick = () => setAll(false);
     wrap.querySelector("#ds-tools-save").onclick = async () => {
+      if (blocked()) return;
       for (const { update } of controls) update();
       const active = activeScripts(features);
       const next = { ...prefs };
@@ -1179,7 +1406,9 @@
       if (webhook) userSettings.incWebhookURL = webhook.value.trim();
       try {
         await saveUserSettings(userSettings);
+        if (blocked()) return;
         await savePrefs(next);
+        if (blocked()) return;
         window.DS_USER_SETTINGS = userSettings;
       } catch (error) {
         log.warn("Speichern fehlgeschlagen", error);
@@ -1191,32 +1420,12 @@
     };
   }
 
-  // Start (gated by BotGuard)
-  (function startOnce() {
-    // Avoid running bootstrap twice if Bot-Schutz clears quickly
-    if (window.__DS_BOOTSTRAPPED__) return;
-
-    const run = async () => {
-      if (window.__DS_BOOTSTRAPPED__) return;
-      window.__DS_BOOTSTRAPPED__ = true;
-      await bootstrap();
-    };
-
-    if (DS_BotGuard.isActive()) {
-      DS_BotGuard.mountBanner();
-      // Re-arm when protection disappears
-      const off = DS_BotGuard.onChange((active) => {
-        if (!active) {
-          off();
-          DS_BotGuard.unmountBanner();
-          run();
-        }
-      });
-      // Do nothing else while active.
-    } else {
-      run();
-    }
-  })();
+  // Don't race a protection signal already stored by another world or planner.
+  DS_BotGuard.ready.then(() => {
+    if (blocked()) return;
+    window.__DS_BOOTSTRAPPED__ = true;
+    bootstrap();
+  });
 })();
 
 

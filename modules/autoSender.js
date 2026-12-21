@@ -13,6 +13,9 @@
   const CLICK_DELAY_MAX_MS = 900;
   const WITHHOLD_CFG_KEY = 'dsu_auto_sender_withhold';
   const PENDING_UNITS_KEY = 'pending_units';
+  const guard = window.DS_BotGuard;
+  const stopped = () => guard?.isActive();
+  if (stopped()) return;
 
   const url = new URL(location.href);
   const closeAfterSend = sessionStorage.getItem(CLOSE_AFTER_SEND_KEY) === '1';
@@ -23,6 +26,7 @@
     sessionStorage.removeItem(CLOSE_AFTER_SEND_TS_KEY);
     try { window.close(); } catch {}
     setTimeout(() => {
+      if (stopped()) return;
       try {
         if (!window.closed) {
           location.replace('about:blank');
@@ -101,6 +105,7 @@
     const unitInputs = document.querySelectorAll('input.unitsInput[id^="unit_input_"]');
 
     unitInputs.forEach(input => {
+      if (stopped()) return;
       const unit = input.name;
       if (unitsApplied[unit]) return;
 
@@ -267,7 +272,7 @@
       pendingUnitsPromise = loadPendingUnits().then((p) => { pendingUnitsPayload = p; });
     }
     if (pendingUnitsPromise) await pendingUnitsPromise;
-    if (!GM_API) return;
+    if (stopped() || !GM_API) return;
     if (!specialLimitsPromise) {
       specialLimitsPromise = (async () => {
         try {
@@ -294,11 +299,12 @@
 
   async function delayedClick() {
     await ensureSpecialLimitsLoaded();
+    if (stopped()) return false;
     if (sessionStorage.getItem(onceKey) === '1') return false;
     if (!ensureUnitsIfNeeded()) return false;
 
     const btn = await pickButton();
-    if (!btn || btn.disabled) return false;
+    if (stopped() || !btn || btn.disabled) return false;
 
     prepareFormForAuto(btn);
     btn.click();
@@ -307,14 +313,16 @@
   }
 
   async function tryClick() {
-    if (sessionStorage.getItem(onceKey) === '1') return true;
+    if (stopped() || sessionStorage.getItem(onceKey) === '1') return true;
     await ensureSpecialLimitsLoaded();
+    if (stopped()) return true;
     if (!ensureUnitsIfNeeded()) {
       clearPendingClick();
       return false;
     }
 
     const btn = await pickButton();
+    if (stopped()) return true;
     if (!btn || btn.disabled) return false;
 
     if (pendingClickTimer) return false;
@@ -328,7 +336,7 @@
 
   // async bootstrap
   (async () => {
-    if (await tryClick()) return;
+    if (await tryClick() || stopped()) return;
 
     const start = Date.now();
     const iv = setInterval(async () => {
@@ -342,10 +350,13 @@
 
     const mo = new MutationObserver(() => { tryClick(); });
     mo.observe(document.documentElement, { childList: true, subtree: true });
-    setTimeout(() => {
+    const cleanup = () => {
+      clearInterval(iv);
       clearPendingClick();
       mo.disconnect();
-    }, TIMEOUT_MS);
+    };
+    guard?.onChange?.(active => { if (active) cleanup(); });
+    setTimeout(cleanup, TIMEOUT_MS);
   })();
 
 })();

@@ -139,6 +139,7 @@
         var minWaitTime = 200; // ms between requests
         loadNext();
         function loadNext() {
+            if (window.DS_BotGuard?.isActive()) return;
             if (numDone == urls.length) {
                 onDone();
                 return;
@@ -157,6 +158,7 @@
             $("#count2").text(`${(numDone + 1)} / ${urls.length}`);            lastRequestTime = now;
             $.get(urls[numDone])
                 .done((data) => {
+                    if (window.DS_BotGuard?.isActive()) return;
                     try {
                         onLoad(numDone, data);
                         ++numDone;
@@ -166,6 +168,7 @@
                     }
                 })
                 .fail((xhr) => {
+                    if (window.DS_BotGuard?.isActive()) return;
                     onError(xhr);
                 })
         }
@@ -201,6 +204,7 @@
     }
 
     function getData() {
+        if (window.DS_BotGuard?.isActive()) return;
 
   console.log("collecting data");
   $("#getData").prop('disabled', true);

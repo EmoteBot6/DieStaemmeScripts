@@ -207,6 +207,7 @@
 
   // Fill one next eligible slot (from back to front), reveal buttons
   function fillNextSlot(plan) {
+    if (window.DS_BotGuard?.isActive()) return -1;
     if (plan && plan.__none) return -1;
 
     const eligible = getEligibleSlots();
@@ -224,6 +225,7 @@
       // set inputs for each unit
       const troopsNow = getTroopAmount(); // recalc amounts (in case UI changed)
       troopsNow.forEach(el => {
+        if (window.DS_BotGuard?.isActive()) return;
         const sel = `#scavenge_screen > div > div.candidate-squad-container > table > tbody > tr:nth-child(2) > td:nth-child(${el.value}) > input`;
         const input = document.querySelector(sel);
         if (!input) return;
@@ -231,6 +233,7 @@
         input.dispatchEvent(new Event('change'));
       });
 
+      if (window.DS_BotGuard?.isActive()) return -1;
       // reveal buttons (manual click or for auto module)
       if ($opt.find('.premium_send_button').length) {
         $opt.find('.premium_send_button').css('visibility', 'visible');

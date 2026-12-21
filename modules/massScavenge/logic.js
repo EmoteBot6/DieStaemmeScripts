@@ -449,9 +449,11 @@
 
   function applyTemplateInputs(perUnit, inputs) {
     for (const [unit, el] of inputs) {
+      if (isBotGuardActive()) return;
       const val = perUnit[unit] || 0;
       el.value = val > 0 ? String(val) : '';
       for (const type of ['input', 'keyup', 'change']) {
+        if (isBotGuardActive()) return;
         el.dispatchEvent(new Event(type, { bubbles: true }));
       }
     }
@@ -595,6 +597,7 @@
       chosen = batches[0];
       clearAllSelections();
       applyTemplateInputs(chosen.perUnitAll, inputs);
+      if (isBotGuardActive()) return -1;
       // The preceding template can mark a smaller village unavailable.
       // Check the live slots only after applying their own amounts.
       targets = chosen.cells.filter(target => isFreeCell(resolveCell(target)));

@@ -136,6 +136,7 @@ win.activationCharCode = 'b';
 
             // Jetzt erst Events binden (Element existiert)
             $('#startAttackPlanner').on('click', function() {
+                if (window.DS_BotGuard?.isActive()) return;
                 window.open('https://staemmedb.de/attackPlaner', '_blank');
             });
 
@@ -298,6 +299,7 @@ win.activationCharCode = 'b';
                 self._worldVillages = parseVillageTxt(res[0]);
                 self._worldPlayers  = parsePlayerTxt(res[1]);
             }).catch(function(e) {
+                if (e?.name === 'AbortError') return;
                 console.error('DSSelectVillages map fetch failed', e);
             }).finally(function() {
                 self._mapsLoading = false;
@@ -311,6 +313,7 @@ win.activationCharCode = 'b';
             if (!isFinite(ownerId)) ownerId = 0;
 
             return this._ensureWorldMaps().then(function() {
+                if (window.DS_BotGuard?.isActive()) return;
                 // If world file missing for any reason, fallback to visible-only
                 if (!self._worldVillages) {
                     for (var key in win.TWMap.villages) {
@@ -452,6 +455,7 @@ win.activationCharCode = 'b';
         },
  
         clickFunction: function(x, y, event) {
+            if (window.DS_BotGuard?.isActive()) return false;
             win.DSSelectVillages.handleVillage(x, y, true);
             return false;
             //Signal that the TWMap should not follow the URL associated to this click event
@@ -462,6 +466,7 @@ win.activationCharCode = 'b';
 
     (function() {
         $(document).on("keypress", function(e) {
+            if (window.DS_BotGuard?.isActive()) return;
             if (String.fromCharCode(e.which) == win.DSSelectVillages.activationCharCode) {
                 if (win.DSSelectVillages.enabled == false) {
                     win.DSSelectVillages.enableScript();

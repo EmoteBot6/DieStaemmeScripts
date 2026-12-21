@@ -101,6 +101,7 @@
   }
 
   function fetchReportPreviewHTML(id){
+    if (window.DS_BotGuard?.isActive()) return Promise.resolve('');
     if (inFlightPreview.has(id)) return inFlightPreview.get(id);
 
     const viaTW = () => new Promise((resolve,reject)=>{
@@ -302,6 +303,7 @@ function renderNone(table, coordStr) {
     if (cached?.id) {
       renderLoading(table, coordStr);
       const html = await fetchReportPreviewHTML(cached.id);
+      if (window.DS_BotGuard?.isActive()) return;
       const snippet = extractSpySnippet(html);
       if (snippet) { renderSpy(table, coordStr, snippet); return; }
     } else if (cached?.link) {
@@ -309,6 +311,7 @@ function renderNone(table, coordStr) {
       if (id) {
         renderLoading(table, coordStr);
         const html = await fetchReportPreviewHTML(id);
+        if (window.DS_BotGuard?.isActive()) return;
         const snippet = extractSpySnippet(html);
         if (snippet) { setCache(coordStr, {...cached, id}); renderSpy(table, coordStr, snippet); return; }
       }
@@ -317,10 +320,12 @@ function renderNone(table, coordStr) {
     // 2) Auto search newest matching report → preview → extract
     renderLoading(table, coordStr);
     const found = await searchLatestReport(coordStr);
+    if (window.DS_BotGuard?.isActive()) return;
     if (!found?.id) { renderNone(table, coordStr); return; }
 
     setCache(coordStr, found);
     const preview = await fetchReportPreviewHTML(found.id);
+    if (window.DS_BotGuard?.isActive()) return;
     const snippet = extractSpySnippet(preview);
     if (snippet) renderSpy(table, coordStr, snippet);
     else renderNone(table, coordStr);
